@@ -11,12 +11,15 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import { fingerprint, identify, markdown } from './core.mjs';
 import { parseReportResponse } from './report-response.mjs';
-import { analyze, checkConnection, setRequestTransport } from './qwen.mjs';
+import { analyze, askAboutRecording, checkConnection, setRequestTransport } from './qwen.mjs';
+import { speakingProjects } from './speaking-projects.mjs';
 import { DEFAULT_BASE_URL, DEFAULT_MODEL, normalizeBaseUrl } from './endpoint.mjs';
 
 // Separate from generic renderer-accessible configuration.
 const database = new Store({ name: 'video-notes' });
 const records = () => database.get('videos', []);
+const projects = speakingProjects(database, records);
+export const galleryProjectIndex = projects.galleryIndex;
 const writeRecord = record => database.set('videos', [...records().filter(item => item.id !== record.id), record]);
 export function linkedAccess(targetPath) {
   return database.get('access', []).find(item => path.resolve(item.path) === path.resolve(targetPath)) || null;
@@ -35,6 +38,7 @@ export function movedVideo(sourcePath, targetPath) {
 }
 let active = null;
 const speechTasks = new Map();
+const projectChats = new Map();
 
 export function registerAI({ withDirectoryAccess, getDirectoryAccessForPath, fetch: fetchImpl }) {
   if (fetchImpl) setRequestTransport(fetchImpl);
@@ -52,12 +56,44 @@ export function registerAI({ withDirectoryAccess, getDirectoryAccessForPath, fet
     return withDirectoryAccess(target, async () => {
       const filePath = await checkedPath(target);
       const hash = await fingerprint(filePath, signal, onProgress);
+      const { birthtime } = await fs.promises.stat(filePath);
       const record = identify(records(), hash, filePath);
       record.name = path.basename(filePath);
+      record.recordedAt ||= birthtime.toISOString();
       writeRecord(record);
       return record;
     });
   };
+  handle('project-open', ({ videoId }) => ({ project: projects.describe(projects.forVideo(videoId)), choices: projects.list() }));
+  handle('project-create', ({ videoId, title }) => projects.create(videoId, title));
+  handle('project-attach', ({ id, videoId }) => projects.attach(projects.get(id), videoId));
+  handle('project-remove', ({ id, videoId }) => projects.remove(id, videoId));
+  handle('project-script', ({ id, text }) => projects.saveScript(id, text));
+  handle('project-chat-cancel', ({ id }, event) => {
+    const task = projectChats.get(id);
+    if (task?.sender === event.sender) task.controller.abort();
+  });
+  handle('project-chat', async (input, event) => {
+    if (projectChats.has(input.id)) throw new Error('这条口播正在生成回复。');
+    const data = projects.chatContext(input);
+    const apiKey = key();
+    const controller = new AbortController();
+    const destroyed = () => controller.abort();
+    const timer = setTimeout(() => controller.abort(new DOMException('对话超时', 'TimeoutError')), 120000);
+    projectChats.set(input.id, { controller, sender: event.sender });
+    event.sender.once?.('destroyed', destroyed);
+    try {
+      const answer = await askAboutRecording({
+        ...data, apiKey, baseUrl: configuredBaseUrl(), model: publicSettings().model, signal: controller.signal,
+      });
+      controller.signal.throwIfAborted();
+      return projects.saveTurn(input.id, data, answer);
+    } finally {
+      clearTimeout(timer);
+      event.sender.removeListener?.('destroyed', destroyed);
+      projectChats.delete(input.id);
+    }
+  });
   handle('tts-cancel', ({ requestId }, event) => {
     const task = speechTasks.get(event.sender);
     if (task?.requestId === requestId) task.controller.abort();
@@ -87,7 +123,7 @@ export function registerAI({ withDirectoryAccess, getDirectoryAccessForPath, fet
   });
   handle('settings', () => publicSettings());
   handle('configure', ({ apiKey, model, baseUrl = DEFAULT_BASE_URL }) => {
-    if (active || speechTasks.size) throw new Error('请等待当前任务结束后再修改配置。');
+    if (active || speechTasks.size || projectChats.size) throw new Error('请等待当前任务结束后再修改配置。');
     getModelProfile(model);
     if (apiKey !== undefined && typeof apiKey !== 'string') throw new Error('API Key 格式无效。');
     apiKey = apiKey?.trim();
@@ -105,7 +141,7 @@ export function registerAI({ withDirectoryAccess, getDirectoryAccessForPath, fet
     return publicSettings();
   });
   handle('forget-key', () => {
-    if (active || speechTasks.size) throw new Error('请先取消当前任务。');
+    if (active || speechTasks.size || projectChats.size) throw new Error('请等待当前任务结束。');
     database.delete('encryptedKey');
   });
   handle('test', async () => {
@@ -245,4 +281,13 @@ export function registerAI({ withDirectoryAccess, getDirectoryAccessForPath, fet
     if (!result.canceled) await fs.promises.writeFile(result.filePath, markdown(report), 'utf8');
     return !result.canceled;
   });
+  return {
+    validateRecordingTarget({ projectId, scriptVersionId }) {
+      projects.script(projects.get(projectId), scriptVersionId);
+    },
+    async attachRecording(filePath, { projectId, scriptVersionId }) {
+      const record = await resolve(filePath);
+      return projects.attach(projects.get(projectId), record.id, scriptVersionId);
+    },
+  };
 }

@@ -6,7 +6,7 @@ import crypto from 'node:crypto';
 import { Readable } from 'node:stream';
 import Store from 'electron-store';
 import started from 'electron-squirrel-startup';
-import { registerAI, linkedAccess, movedVideo } from './ai/main.mjs';
+import { registerAI, galleryProjectIndex, linkedAccess, movedVideo } from './ai/main.mjs';
 import { createElectronFetch } from './ai/network.mjs';
 
 // Handle creating/removing shortcuts on Windows when installing/uninstalling.
@@ -244,7 +244,7 @@ ipcMain.handle('dialog:openDirectory', async () => {
   };
 });
 
-registerAI({ withDirectoryAccess, getDirectoryAccessForPath, fetch: createElectronFetch((input, init) => net.fetch(input, init), options => net.request(options)) });
+const ai = registerAI({ withDirectoryAccess, getDirectoryAccessForPath, fetch: createElectronFetch((input, init) => net.fetch(input, init), options => net.request(options)) });
 
 ipcMain.handle('config:get', (event, key) => {
   return store.get(key);
@@ -254,12 +254,20 @@ ipcMain.handle('config:set', (event, key, value) => {
   store.set(key, value);
 });
 
-ipcMain.handle('video:save', async (event, { buffer, filename, directory }) => {
+ipcMain.handle('video:save', async (event, { buffer, filename, directory, recordingTarget }) => {
   try {
+    if (recordingTarget) ai.validateRecordingTarget(recordingTarget);
     const filePath = path.join(directory, filename);
     await withDirectoryAccess(filePath, async () => {
-      await fs.promises.writeFile(filePath, Buffer.from(buffer));
+      await fs.promises.writeFile(filePath, Buffer.from(buffer), { flag: 'wx' });
     });
+    if (recordingTarget) {
+      try {
+        await ai.attachRecording(filePath, recordingTarget);
+      } catch (error) {
+        return { success: true, filePath, associationError: error.message };
+      }
+    }
     return { success: true, filePath };
   } catch (error) {
     console.error('Failed to save video:', error);
@@ -275,6 +283,7 @@ ipcMain.handle('video:list', async (event, directory) => {
       const videoFiles = entries.filter(entry =>
         entry.isFile() && !entry.name.startsWith('.') && /\.(webm|mp4)$/i.test(entry.name)
       );
+      const projectTitles = galleryProjectIndex();
 
       const videos = await Promise.all(videoFiles.map(async ({ name: file }) => {
           const filePath = path.join(directory, file);
@@ -283,6 +292,7 @@ ipcMain.handle('video:list', async (event, directory) => {
               name: file,
               path: filePath,
               createdAt: stats.birthtime,
+              projectTitle: projectTitles[filePath],
               size: stats.size
           };
       }));

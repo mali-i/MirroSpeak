@@ -61,8 +61,15 @@
         </div>
         <div class="report-pane">
           <p v-if="loading" class="report-loading" role="status">正在加载视频笔记…</p>
+          <nav v-if="record" class="workspace-tabs" aria-label="视频工作面板">
+            <button type="button" :aria-pressed="!showProject" @click="showProject = false">笔记</button>
+            <button type="button" :aria-pressed="showProject" @click="openProject">口播工作台</button>
+          </nav>
+          <SpeakingProject v-if="record && projectOpened" v-show="showProject" ref="projectPanel"
+            :video-id="record.id" :report="report" :has-key="savedAISettings?.hasKey"
+            @updated="emit('updated')" @open-recording="openRecording" @record-script="recordScript" />
           <template v-if="report">
-            <div class="report-tools">
+            <div v-show="!showProject" class="report-tools">
               <label class="version-control"><span>版本</span><select aria-label="笔记版本" :value="version" :disabled="busy" @change="version = $event.target.value">
                 <option v-for="(item, index) in record.reports.filter(item => item.schemaVersion === 2)" :key="item.id" :value="item.id">{{ index + 1 }} · {{ new Date(item.createdAt).toLocaleString() }}{{ item.editedAt ? ' · 已编辑' : '' }}</option>
               </select></label>
@@ -83,7 +90,7 @@
                 <button @click="exportNotes">导出 Markdown</button>
               </div>
             </div>
-            <div class="report-content">
+            <div v-show="!showProject" class="report-content">
               <p v-if="reading.error" class="reading-error" role="alert">{{ reading.error }}</p>
               <div class="report-intro">
                 <h2>{{ report.title }}</h2>
@@ -126,7 +133,7 @@
               </section>
             </div>
           </template>
-          <div v-else-if="!loading" class="report-empty"><span class="empty-caption">视频笔记</span><h2>把表达整理成可回顾的内容</h2><p>在左侧生成笔记后，这里会呈现主题梳理、可复用素材，以及需要进一步厘清的内容。</p></div>
+          <div v-else-if="!loading && !showProject" class="report-empty"><span class="empty-caption">视频笔记</span><h2>把表达整理成可回顾的内容</h2><p>在左侧生成笔记后，这里会呈现主题梳理、可复用素材，以及需要进一步厘清的内容。</p></div>
         </div>
       </div>
     </section>
@@ -138,6 +145,7 @@ import { readingChunks } from '../tts/text.mjs';
 import { createReadingPlayer } from '../tts/playback.mjs';
 import VideoFrame from './VideoFrame.vue';
 import VideoAnnotations from './VideoAnnotations.vue';
+import SpeakingProject from './SpeakingProject.vue';
 const currentTime = ref(0), annotationsPanel = ref(null);
 function playbackUpdate(event) {
   const video = event.target;
@@ -149,8 +157,11 @@ import AnalysisProgress from './AnalysisProgress.vue';
 import { savedAISettings, refreshAISettings } from '../ai/settings-state.mjs';
 import { applyProgress, createAnalysisPlan } from '../ai/progress.mjs';
 const task = ref(null), cancelRequested = ref(false), recoverable = ref(false), recovering = ref(false);
-const props = defineProps({ video: { type: Object, required: true } });
-const emit = defineEmits(['close', 'updated']);
+const props = defineProps({ video: { type: Object, required: true }, startInProject: Boolean });
+const emit = defineEmits(['close', 'updated', 'open-recording', 'record-script']);
+const projectPanel = ref(null);
+const projectOpened = ref(props.startInProject);
+const showProject = ref(props.startInProject);
 const record = ref(null), player = ref(null), duration = ref(0), version = ref(''), busy = ref(false), loading = ref(true), consent = ref(false), status = ref(''), error = ref('');
 const endpoint = computed(() => savedAISettings.value?.baseUrl || '未配置百炼 API 地址');
 const settingsError = ref('');
@@ -189,7 +200,19 @@ function time(ms) { return `${Math.floor(ms / 60000)}:${String(Math.floor(ms / 1
 function loaded(event) { duration.value = Number.isFinite(event.target.duration) ? event.target.duration : 0; }
 function mediaError() { error.value = '视频无法播放。可重新定位原视频；已有笔记仍可查看。'; }
 function seek(ms) { if (player.value) { player.value.currentTime = ms / 1000; player.value.play().catch(() => {}); } }
-function close() { if (busy.value) { error.value = '请先取消任务，等待清理结束后再关闭。'; return; } if (annotationsPanel.value && !annotationsPanel.value.canLeave()) return; emit('close'); }
+function canLeave() {
+  if (busy.value || recovering.value) { error.value = '请等待当前分析任务结束。'; return false; }
+  return (!annotationsPanel.value || annotationsPanel.value.canLeave())
+    && (!projectPanel.value || projectPanel.value.canLeave());
+}
+function close() { if (canLeave()) emit('close'); }
+function openProject() {
+  reader.stop();
+  projectOpened.value = true;
+  showProject.value = true;
+}
+function openRecording(item) { if (canLeave()) emit('open-recording', item); }
+function recordScript(target) { if (canLeave()) emit('record-script', target); }
 async function relink() { try { const value = await call('relink', { id: record.value.id }); if (value) { assign(value); duration.value = 0; error.value = ''; emit('updated'); } } catch (e) { error.value = e.message; } }
 async function analyze() {
   busy.value = true; cancelRequested.value = false; error.value = ''; status.value = '';
@@ -227,6 +250,9 @@ button.read-topic:hover:not(:disabled) { color: #24583f; background: #e8eeea; }
 .workspace { display: grid; grid-template-columns: minmax(280px, 44%) minmax(0, 1fr); flex: 1; min-height: 0; }.player-pane { padding: 12px 24px 24px; }.player-pane { display: flex; flex-direction: column; min-height: 0; min-width: 0; overflow: hidden; background: #f5f7fa; }.player-stage { flex: 0 0 auto; }.player-stage > video { display: block; width: 100%; max-height: 45vh; background: #111; border-radius: 8px; }.player-details { flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; }.player-pane p, small { color: #64748b; line-height: 1.7; font-size: 13px; }.consent { padding: 18px; margin-top: 24px; background: #fff; border: 1px solid #dce7e1; border-radius: 10px; }.consent label { display: block; margin: 16px 0; font-size: 14px; }
 button, select { padding: 8px 12px; border: 1px solid #d4dfda; border-radius: 6px; background: #edf5ef; color: #24583f; cursor: pointer; }button:disabled { opacity: .45; cursor: default; }.toolbar { display: flex; flex-wrap: wrap; gap: 8px; }select { max-width: 100%; }.prose { white-space: pre-wrap; line-height: 1.85; }h2 { font-size: 24px; }h3 { margin-top: 30px; }h4 { margin: 10px 0; }article { border-bottom: 1px solid #eef2f7; padding: 14px 0; }.timestamp { background: transparent; color: #25815a; border: 0; padding: 0; font-size: 13px; }.frame { display: block; padding: 0; border: 0; width: min(100%, 320px); }textarea { width: 100%; padding: 12px; line-height: 1.8; border: 1px solid #b9d2c4; border-radius: 6px; font: inherit; }.error { color: #b42318 !important; }.empty, .missing { padding: 32px 0; color: #64748b; line-height: 1.8; }.missing button { display: block; margin-top: 12px; }
 .report-pane { display: flex; flex-direction: column; min-width: 0; min-height: 0; overflow: hidden; border-left: 1px solid #edf0ee; background: #fff; }
+.workspace-tabs { flex-shrink: 0; display: flex; gap: 8px; padding: 8px 46px 8px 24px; border-bottom: 1px solid #edf0ee; }
+.workspace-tabs button { padding: 5px 8px; background: transparent; border-color: transparent; font-size: 13px; }
+.workspace-tabs button[aria-pressed=true] { background: #edf5ef; border-color: #d4dfda; }
 .report-content { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; padding: 0 24px 24px; }
 .report-tools { flex-shrink: 0; background: #fff; display: flex; min-height: 28px; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 12px; padding: 8px 46px 8px 24px; border-bottom: 1px solid #edf0ee; }
 .version-control { display: flex; align-items: center; gap: 6px; min-width: 0; max-width: 100%; font-size: 11px; color: #94a3b8; }

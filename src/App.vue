@@ -33,11 +33,13 @@
             v-if="currentView === 'record'" 
             class="view-container record-view"
             :saveDirectory="saveDirectory" 
+            :script-target="scriptTarget"
+            @clear-script="scriptTarget = null"
             @video-saved="onVideoSaved" 
           />
         </KeepAlive>
         <div v-if="currentView === 'gallery'" class="view-container">
-          <VideoGallery ref="galleryRef" :directory="saveDirectory" />
+          <VideoGallery ref="galleryRef" :directory="saveDirectory" @record-script="recordScript" />
         </div>
         <div v-if="currentView === 'settings'" class="view-container">
           <Settings 
@@ -60,7 +62,12 @@ import appIcon from '../assets/icons/icon.png';
 const saveDirectoryAccess = ref(null);
 const galleryRef = ref(null);
 const currentView = ref('record');
+const scriptTarget = ref(null);
 const saveDirectory = computed(() => saveDirectoryAccess.value?.path || '');
+function recordScript(target) {
+  scriptTarget.value = target;
+  currentView.value = 'record';
+}
 
 const onVideoSaved = () => {
     // Optional: Switch to gallery view after saving, or just notify

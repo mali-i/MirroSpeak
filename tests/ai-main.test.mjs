@@ -30,8 +30,8 @@ test('IPC lifecycle: private key, report versions, edits, relocation, and provid
       b.onResolve({ filter: /^(electron|electron-store)$/ }, args => ({ path: args.path, namespace: 'mock' }));
       b.onLoad({ filter: /.*/, namespace: 'mock' }, args => ({ contents: args.path === 'electron' ? electron : store }));
     } }] });
-    const { registerAI, movedVideo } = await import(path.join(dir, 'main.mjs'));
-    registerAI({ withDirectoryAccess: async (_path, fn) => fn(), getDirectoryAccessForPath: target => target.startsWith(dir) ? { path: dir } : null });
+    const { registerAI, galleryProjectIndex, movedVideo } = await import(path.join(dir, 'main.mjs'));
+    const ai = registerAI({ withDirectoryAccess: async (_path, fn) => fn(), getDirectoryAccessForPath: target => target.startsWith(dir) ? { path: dir } : null });
     const events = [];
     const sender = { isDestroyed: () => false, send(_channel, event) { events.push(event); } };
     const invoke = async (action, data) => globalThis.__aiTest.handlers.get(`ai:${action}`)({ sender }, data);
@@ -144,6 +144,7 @@ test('IPC lifecycle: private key, report versions, edits, relocation, and provid
     assert.equal(recovered.data.reports.at(-1).title, '恢复笔记');
     assert.equal(recovered.data.pendingAnalysis, undefined);
     assert.equal(globalThis.__aiTest.urls.length, callsBeforeRecovery);
+    await testSpeakingProject({ invoke, ai, original, recovered, relocated, other, galleryProjectIndex });
     assert.equal((await invoke('annotation-delete', { id: original.id, annotationId: annotation.id })).data.length, 0);
     await fs.writeFile(relocated, 'changed');
     assert.equal((await invoke('open', { id: original.id })).data.missing, true);
@@ -152,3 +153,55 @@ test('IPC lifecycle: private key, report versions, edits, relocation, and provid
     assert.equal((await invoke('analyze', { filePath: relocated, duration: 0 })).success, false);
   } finally { globalThis.fetch = oldFetch; delete globalThis.__aiTest; await fs.rm(dir, { recursive: true, force: true }); }
 });
+
+async function testSpeakingProject({ invoke, ai, original, recovered, relocated, other, galleryProjectIndex }) {
+  const creation = await invoke('project-create', { videoId: original.id, title: '试讲练习' });
+  assert.equal(creation.success, true, creation.error);
+  const { id } = creation.data;
+  assert.equal(galleryProjectIndex()[relocated], '试讲练习');
+  assert.equal((await invoke('project-create', { videoId: original.id, title: '重复归属' })).success, false);
+  assert.deepEqual((await invoke('project-open', { videoId: original.id })).data.project.recordings.map(item => item.videoId), [original.id]);
+
+  const reportId = recovered.data.reports.at(-1).id;
+  const request = { id, videoId: original.id, reportId };
+  const analysisFetch = globalThis.fetch;
+  const requests = [];
+  try {
+    globalThis.fetch = async (_url, { body }) => {
+      requests.push(JSON.parse(body));
+      return sse({ choices: [{ index: 0, finish_reason: 'stop', delta: { content: '这是一份口播稿。' } }] });
+    };
+    const result = await invoke('project-chat', { ...request, question: '整理一份脚本' });
+    assert.equal(result.success, true, result.error);
+    assert.equal(result.data.turns[0].sources.reports[0].reportId, reportId);
+    assert.match(requests[0].messages.at(-1).content, /恢复笔记/);
+    assert.doesNotMatch(JSON.stringify(requests[0]), /data:;base64|video_url/);
+    const script = await invoke('project-script', { id, text: result.data.turns[0].answer });
+    assert.equal(script.success, true, script.error);
+    const scriptVersionId = script.data.scripts[0].id;
+    assert.throws(() => ai.validateRecordingTarget({ projectId: id, scriptVersionId: 'missing' }));
+    ai.validateRecordingTarget({ projectId: id, scriptVersionId });
+    const linked = await ai.attachRecording(other, { projectId: id, scriptVersionId });
+    const retake = linked.recordings.find(item => item.videoId !== original.id);
+    assert.equal(retake.scriptVersionId, scriptVersionId);
+    assert.equal(galleryProjectIndex()[other], '试讲练习');
+
+    const continuation = await invoke('project-chat', {
+      id, videoId: retake.videoId, comparisonVideoId: original.id, comparisonReportId: reportId,
+      scriptVersionId, question: '把它改得更口语化',
+    });
+    assert.equal(continuation.success, true, continuation.error);
+    assert.equal(continuation.data.turns.length, 2);
+    assert.equal(requests[1].messages[2].content, '这是一份口播稿。');
+    assert.match(requests[1].messages.at(-1).content, /把它改得更口语化/);
+
+    globalThis.fetch = async () => sse({ choices: [{ index: 0, finish_reason: 'length', delta: { content: '未完成' } }] });
+    assert.equal((await invoke('project-chat', { ...request, question: '再改一次' })).success, false);
+    assert.equal((await invoke('project-open', { videoId: retake.videoId })).data.project.turns.length, 2);
+    assert.equal((await invoke('project-remove', { id, videoId: retake.videoId })).success, true);
+    assert.equal((await invoke('project-open', { videoId: retake.videoId })).data.project, null);
+    assert.equal(await fs.readFile(other, 'utf8'), 'other');
+  } finally {
+    globalThis.fetch = analysisFetch;
+  }
+}

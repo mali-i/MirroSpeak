@@ -4,6 +4,7 @@
       <div class="recorder-heading">
         <span class="recorder-title">New Recording</span>
         <span class="recorder-path">{{ saveDirectory }}</span>
+        <span v-if="scriptTarget" class="recorder-path">口播 · {{ scriptTarget.title }}</span>
       </div>
       <button
         type="button"
@@ -31,6 +32,8 @@
           v-if="isOutlineOpen"
           class="outline-overlay"
           :disabled="isRecording"
+          :script-target="scriptTarget"
+          @clear-script="emit('clear-script')"
         />
       </div>
 
@@ -63,10 +66,11 @@ import dayjs from 'dayjs';
 import OutlinePanel from './OutlinePanel.vue';
 
 const props = defineProps({
-  saveDirectory: String
+  saveDirectory: String,
+  scriptTarget: Object,
 });
 
-const emit = defineEmits(['video-saved']);
+const emit = defineEmits(['video-saved', 'clear-script']);
 
 const videoPreview = ref(null);
 const stream = ref(null);
@@ -78,6 +82,11 @@ const statusMessage = ref('');
 const statusType = ref('info');
 const filenamePrefix = ref('video');
 const isOutlineOpen = ref(false);
+let statusTimer;
+let cameraRequest = 0;
+watch(() => props.scriptTarget, target => {
+  if (target) isOutlineOpen.value = true;
+}, { immediate: true });
 
 // Devices
 const selectedVideoDeviceId = ref('');
@@ -91,21 +100,19 @@ const loadFilenamePrefix = async () => {
 };
 
 const showStatus = (message, type = 'info', duration = 3000) => {
+  clearTimeout(statusTimer);
   statusMessage.value = message;
   statusType.value = type;
   if (duration > 0) {
-    setTimeout(() => {
+    statusTimer = setTimeout(() => {
       statusMessage.value = '';
     }, duration);
   }
 };
 
 const startCamera = async () => {
+  const request = ++cameraRequest;
   try {
-    if (stream.value) {
-      stream.value.getTracks().forEach(track => track.stop());
-    }
-
     // Load settings from localStorage
     selectedVideoDeviceId.value = localStorage.getItem('selectedVideoDeviceId') || '';
     selectedAudioDeviceId.value = localStorage.getItem('selectedAudioDeviceId') || '';
@@ -115,23 +122,35 @@ const startCamera = async () => {
       audio: selectedAudioDeviceId.value ? { deviceId: { exact: selectedAudioDeviceId.value } } : true
     };
 
-    stream.value = await navigator.mediaDevices.getUserMedia(constraints);
+    const nextStream = await navigator.mediaDevices.getUserMedia(constraints);
+    if (request !== cameraRequest) {
+      nextStream.getTracks().forEach(track => track.stop());
+      return;
+    }
+    stream.value = nextStream;
     if (videoPreview.value) {
       videoPreview.value.srcObject = stream.value;
     }
   } catch (err) {
+    if (request !== cameraRequest) return;
     console.error("Error accessing camera:", err);
     showStatus('Failed to access camera/microphone', 'error');
   }
 };
 
 const startRecording = () => {
+  if (!stream.value?.active) return;
   if (!props.saveDirectory) {
       alert("Please select a storage directory first.");
       return;
   }
 
   recordedChunks.value = [];
+  const directory = props.saveDirectory;
+  const recordingTarget = props.scriptTarget && {
+    projectId: props.scriptTarget.projectId,
+    scriptVersionId: props.scriptTarget.script.id,
+  };
   
   // Try to use MP4 format, fallback to WebM if not supported
   let mimeType = 'video/webm;codecs=vp9';
@@ -182,15 +201,22 @@ const startRecording = () => {
       const result = await window.electronAPI.saveVideo({
         buffer,
         filename,
-        directory: props.saveDirectory
+        directory,
+        recordingTarget,
       });
       
       if (result.success) {
-        showStatus('Video saved successfully! ✅', 'success', 3000);
+        if (result.associationError) {
+          showStatus(`视频已保存。加入口播失败，可在画廊手动加入。${result.associationError}`, 'error', 0);
+        } else {
+          showStatus(recordingTarget ? '视频已保存到画廊并加入这条口播。' : 'Video saved successfully! ✅', 'success', 3000);
+        }
         emit('video-saved');
       } else {
         showStatus(`Failed to save video: ${result.error}`, 'error', 5000);
       }
+    } catch (error) {
+      showStatus(`Failed to save video: ${error.message}`, 'error', 5000);
     } finally {
       recordedChunks.value = [];
       isRecording.value = false;
@@ -211,9 +237,10 @@ const stopRecording = () => {
 };
 
 const stopCamera = () => {
-  if (stream.value) {
-    stream.value.getTracks().forEach(track => track.stop());
-  }
+  cameraRequest++;
+  stream.value?.getTracks().forEach(track => track.stop());
+  stream.value = null;
+  if (videoPreview.value) videoPreview.value.srcObject = null;
 };
 
 onMounted(async () => {
@@ -225,8 +252,7 @@ onMounted(async () => {
 
 onActivated(async () => {
   // Restart camera when switching back to this tab
-  await loadFilenamePrefix();
-  await startCamera();
+  await Promise.all([loadFilenamePrefix(), startCamera()]);
 });
 
 onDeactivated(() => {
@@ -235,6 +261,7 @@ onDeactivated(() => {
 });
 
 onUnmounted(() => {
+  clearTimeout(statusTimer);
   stopCamera();
 });
 </script>
