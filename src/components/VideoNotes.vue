@@ -2,7 +2,7 @@
   <div class="notes-overlay" @click.self="close">
     <section class="notes-dialog" aria-label="视频与个人笔记" role="dialog" aria-modal="true">
       <button class="close-button" aria-label="关闭" title="关闭" @click="close">×</button>
-      <div class="workspace">
+      <div class="workspace" :class="{ 'workspace-project': showProject }">
         <div class="player-pane">
           <div class="player-stage">
           <div class="video-title" :title="record?.name || video.name">{{ record?.name || video.name || '个人笔记' }}</div>
@@ -336,6 +336,8 @@ button.relink-button:hover:not(:disabled) { color: #24583f; background: #e8eeea;
   .workspace { display: flex; flex-direction: column; overflow: hidden; }
   .player-pane { flex: 0 1 auto; max-height: 45%; padding: 12px 16px 16px; }
   .player-stage > video { max-height: 26vh; }
+  .workspace-project .player-pane { max-height: 29%; }
+  .workspace-project .player-stage > video { max-height: 15vh; }
   .report-pane { flex: 1; border-left: 0; border-top: 1px solid #edf0ee; }
   .report-tools { padding-left: 16px; padding-right: 44px; }
   .report-content { padding: 0 16px 16px; }
