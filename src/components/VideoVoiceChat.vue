@@ -1,30 +1,30 @@
 <template>
-  <section class="voice-panel" aria-label="视频实时语音">
-    <div class="voice-toolbar">
-      <div class="voice-description">
-        <h2>实时语音</h2>
-        <p v-if="hasContext">参考当前视频的{{ contextLabel }}。开始后将麦克风音频和上述素材发送至百炼，可能产生费用。</p>
-        <p v-else>先生成当前视频的笔记或原字幕，千问才能围绕视频内容与你对话。</p>
-        <p v-if="!hasKey">请先在设置中保存百炼的 API Key。</p>
+  <div class="voice-controls" :class="{ 'voice-controls-active': active }">
+    <button v-if="!active" type="button" class="voice-start" aria-label="开始实时语音"
+      :title="disabled ? '请先结束当前操作' : !hasKey ? '请先配置百炼' : !hasContext ? '请先生成笔记或选用字幕' : '开始实时语音'"
+      :disabled="disabled || !hasContext || !hasKey" @click="start">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 10v4m4-7v10m4-13v16m4-13v10m4-7v4" /></svg>
+    </button>
+    <template v-else>
+      <div class="voice-indicator" :class="{ listening: state === 'live' && !muted }" aria-hidden="true">
+        <span></span><span></span><span></span><span></span><span></span>
       </div>
-      <button v-if="state === 'idle'" type="button" :disabled="!hasContext || !hasKey"
-        @click="start">开始对话</button>
-      <button v-else type="button" @click="stop()">结束对话</button>
-      <button v-if="!hasContext && canPrepare" class="prepare" type="button" @click="emit('prepare')">去生成笔记</button>
-    </div>
-    <p v-if="error" class="voice-status voice-error" role="alert">{{ error }}</p>
-    <p v-else-if="status" class="voice-status" role="status">{{ status }}</p>
-    <div v-if="messages.length" ref="transcript" class="voice-transcript" aria-label="语音对话转写" tabindex="0">
-      <p v-for="message in messages" :key="message.id" :class="['voice-message', message.role]">
-        <strong>{{ message.role === 'user' ? '你' : '千问' }}</strong>
-        <span>{{ message.text }}</span>
-      </p>
-    </div>
-  </section>
+      <span class="voice-status" role="status">{{ muted ? '麦克风已静音' : status }}</span>
+      <button type="button" class="voice-mute" aria-label="麦克风静音" :aria-pressed="muted"
+        :title="muted ? '取消静音' : '静音'" :disabled="state !== 'live'" @click="toggleMute">
+        <svg viewBox="0 0 24 24" aria-hidden="true">
+          <path v-if="muted" d="m3 3 18 18M9 9v3a3 3 0 0 0 5 2m1-5V5a3 3 0 0 0-5-2m-5 9a7 7 0 0 0 12 5m2-5v1m-7 6v3m-3 0h6" />
+          <path v-else d="M9 5a3 3 0 0 1 6 0v7a3 3 0 0 1-6 0zm-4 7a7 7 0 1 0 14 0m-7 7v3m-3 0h6" />
+        </svg>
+      </button>
+      <button ref="endButton" type="button" class="voice-end" aria-label="结束实时语音" title="结束实时语音"
+        @click="stop()">结束</button>
+    </template>
+  </div>
 </template>
 
 <script setup>
-import { computed, nextTick, onBeforeUnmount, ref } from 'vue';
+import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue';
 import { invokeAI } from '../ai/client.mjs';
 import captureUrl from '../ai/realtime-capture.js?worker&url';
 
@@ -33,30 +33,24 @@ const props = defineProps({
   reportId: String,
   hasSubtitle: Boolean,
   hasKey: Boolean,
-  canPrepare: Boolean,
+  disabled: Boolean,
   getPosition: { type: Function, required: true },
 });
-const emit = defineEmits(['prepare']);
+const emit = defineEmits(['active-change', 'feedback', 'draft', 'turn']);
 const bridge = window.electronAPI;
 const hasContext = computed(() => props.hasSubtitle || !!props.reportId);
-const contextLabel = computed(() => props.hasSubtitle
-  ? (props.reportId ? '原字幕和所选版本的视频笔记' : '原字幕')
-  : '所选版本的视频笔记');
 const state = ref('idle');
+const active = computed(() => state.value !== 'idle');
 const status = ref('');
-const error = ref('');
-const messages = ref([]);
-const transcript = ref(null);
+const muted = ref(false);
+const endButton = ref(null);
 let session = null;
+let lastSessionId = null;
+watch(active, value => emit('active-change', value), { flush: 'sync' });
 
-function upsertMessage(id, role, text, append = false) {
-  if (!id || typeof text !== 'string' || !text) return;
-  const list = transcript.value;
-  const follow = !list || list.scrollHeight - list.scrollTop - list.clientHeight < 48;
-  const existing = messages.value.find(message => message.id === id && message.role === role);
-  if (existing) existing.text = append ? existing.text + text : text;
-  else messages.value.push({ id, role, text });
-  if (follow) nextTick(() => { if (transcript.value) transcript.value.scrollTop = transcript.value.scrollHeight; });
+function toggleMute() {
+  muted.value = !muted.value;
+  session?.stream?.getAudioTracks().forEach(track => { track.enabled = !muted.value; });
 }
 
 function stopPlayback(task) {
@@ -83,12 +77,13 @@ function playAudio(task, encoded) {
   task.nextAudioTime = startTime + buffer.duration;
 }
 
-function stop(message = '对话已结束。') {
+function stop(message = '') {
   const task = session;
   if (!task) return;
   session = null;
   state.value = 'idle';
-  status.value = message;
+  muted.value = false;
+  if (message) emit('feedback', { message });
   task.stream?.getTracks().forEach(track => track.stop());
   if (task.processor) {
     task.processor.port.onmessage = null;
@@ -102,18 +97,19 @@ function stop(message = '对话已结束。') {
 }
 
 function fail(message) {
-  stop('');
-  error.value = message;
+  stop();
+  emit('feedback', { message, error: true });
 }
 
 async function start() {
-  if (session || !hasContext.value || !props.hasKey) return;
+  if (session || !hasContext.value || !props.hasKey || props.disabled) return;
   const task = { id: crypto.randomUUID(), playing: new Set(), nextAudioTime: 0 };
   session = task;
-  messages.value = [];
-  error.value = '';
+  lastSessionId = task.id;
+  emit('feedback', null);
   state.value = 'starting';
   status.value = '正在准备麦克风…';
+  nextTick(() => endButton.value?.focus());
   try {
     if (!bridge?.onVideoVoiceEvent || !bridge.sendVideoVoiceAudio) {
       throw new Error('请完全退出应用并重新打开，以加载实时语音接口。');
@@ -136,28 +132,33 @@ async function start() {
     task.processor = new AudioWorkletNode(task.audio, 'realtime-capture', { channelCount: 1 });
     task.processor.onprocessorerror = () => { if (session === task) fail('麦克风音频处理失败，请重试。'); };
     task.processor.port.onmessage = ({ data }) => {
-      if (session === task && state.value === 'live') bridge.sendVideoVoiceAudio(task.id, data);
+      if (session === task && state.value === 'live' && !muted.value) bridge.sendVideoVoiceAudio(task.id, data);
     };
     task.input.connect(task.processor);
     task.processor.connect(task.audio.destination);
     status.value = '正在连接百炼…';
     task.connecting = true;
     await invokeAI(bridge, 'video-voice-start', {
-      sessionId: task.id, videoId: props.videoId, reportId: props.reportId, position,
+      sessionId: task.id, videoId: props.videoId, reportId: props.reportId, position, includeSubtitle: props.hasSubtitle,
     });
   } catch (cause) {
     if (session === task) fail(cause.name === 'NotAllowedError' ? '无法访问麦克风，请检查系统的麦克风权限。' : cause.message);
   }
 }
 
-const unsubscribe = bridge?.onVideoVoiceEvent?.(({ sessionId, event, error: serviceError }) => {
+const unsubscribe = bridge?.onVideoVoiceEvent?.(({ sessionId, event, draft, turn, error: serviceError }) => {
+  if (turn && sessionId === lastSessionId) {
+    emit('turn', turn);
+    return;
+  }
   const task = session;
   if (task?.id !== sessionId) return;
   if (serviceError) { fail(serviceError); return; }
+  if (draft) { emit('draft', draft); return; }
   switch (event.type) {
     case 'session.updated':
       state.value = 'live';
-      status.value = '已连接，直接说话即可。';
+      status.value = '正在聆听';
       break;
     case 'input_audio_buffer.speech_started':
       task.interrupted = true;
@@ -165,21 +166,17 @@ const unsubscribe = bridge?.onVideoVoiceEvent?.(({ sessionId, event, error: serv
       break;
     case 'response.created':
       task.interrupted = false;
-      break;
-    case 'conversation.item.input_audio_transcription.completed':
-      upsertMessage(event.item_id, 'user', event.transcript);
-      break;
-    case 'response.audio_transcript.delta':
-      if (!task.interrupted) upsertMessage(event.item_id, 'assistant', event.delta, true);
-      break;
-    case 'response.audio_transcript.done':
-      if (!task.interrupted) upsertMessage(event.item_id, 'assistant', event.transcript);
+      task.responseId = event.response?.id;
+      status.value = '千问正在回应';
       break;
     case 'response.done':
       if (event.response?.status === 'failed') fail('百炼未能完成语音回复，请重新开始对话。');
+      else status.value = '正在聆听';
       break;
     case 'response.audio.delta':
-      if (!task.interrupted && event.delta) playAudio(task, event.delta);
+      if (!task.interrupted && event.delta && (!event.response_id || event.response_id === task.responseId)) {
+        playAudio(task, event.delta);
+      }
       break;
   }
 });
@@ -189,19 +186,25 @@ onBeforeUnmount(() => { unsubscribe?.(); stop(); });
 </script>
 
 <style scoped>
-.voice-panel { display: flex; flex: 1; flex-direction: column; min-height: 0; color: #334155; }
-.voice-toolbar { display: flex; align-items: flex-start; flex-wrap: wrap; gap: 12px 16px; padding: 18px 24px; border-bottom: 1px solid #edf0ee; }
-.voice-description { flex: 1 1 220px; }
-h2 { margin: 0 0 6px; font-size: 18px; color: #243b30; font-weight: 600; }
-.voice-description p { margin: 4px 0; font-size: 13px; line-height: 1.65; color: #64748b; }
-button { padding: 7px 12px; border: 1px solid #d4dfda; border-radius: 6px; background: #edf5ef; color: #24583f; cursor: pointer; font-size: 13px; }
-button:disabled { opacity: .45; cursor: default; }
-.prepare { background: #fff; }
-.voice-status { margin: 10px 24px 4px; font-size: 13px; color: #456454; }
-.voice-error { color: #b42318; }
-.voice-transcript { min-height: 0; overflow-y: auto; padding: 12px 24px 24px; }
-.voice-message { display: grid; gap: 3px; margin: 0; padding: 10px 0; border-bottom: 1px solid #edf0ee; font-size: 14px; line-height: 1.65; overflow-wrap: anywhere; }
-.voice-message strong { color: #24583f; font-size: 12px; }
-.voice-message.user strong { color: #475569; }
-.voice-message span { white-space: pre-wrap; }
+.voice-controls { display: flex; align-items: center; gap: 8px; }
+.voice-controls-active { flex: 1; min-width: 0; flex-wrap: wrap; padding: 3px; }
+.voice-controls button { display: grid; place-items: center; flex-shrink: 0; height: 34px; padding: 0; border: 0; border-radius: 999px; }
+.voice-start, .voice-mute { width: 34px; background: var(--chat-tint); }
+.voice-start:hover:not(:disabled), .voice-mute:hover:not(:disabled) { background: #dcebe1; }
+.voice-mute[aria-pressed=true] { background: #d7e9df; }
+.voice-controls .voice-end { padding-inline: 13px; background: #f9e8e6; color: #913229; }
+.voice-controls .voice-end:hover { background: #f3d5d0; }
+.voice-controls svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+.voice-status { flex: 1 1 85px; font-size: 12px; color: var(--chat-muted); }
+.voice-indicator { display: flex; align-items: center; gap: 3px; height: 26px; padding-inline: 6px; color: #879a90; }
+.voice-indicator.listening { color: var(--chat-accent); }
+.voice-indicator span { width: 2px; height: 8px; border-radius: 2px; background: currentColor; }
+.voice-indicator span:nth-child(even) { height: 14px; }
+.voice-indicator span:nth-child(3) { height: 20px; }
+@media (prefers-reduced-motion: no-preference) {
+  .voice-indicator.listening span { animation: voice-listening .9s ease-in-out infinite alternate; }
+  .voice-indicator.listening span:nth-child(even) { animation-delay: -.6s; }
+  .voice-indicator.listening span:nth-child(3) { animation-delay: -.3s; }
+  @keyframes voice-listening { from { transform: scaleY(.65); } to { transform: scaleY(1); } }
+}
 </style>

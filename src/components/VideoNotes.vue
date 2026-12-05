@@ -2,7 +2,7 @@
   <div class="notes-overlay" @click.self="close">
     <section class="notes-dialog" aria-label="视频与个人笔记" role="dialog" aria-modal="true">
       <button class="close-button" aria-label="关闭" title="关闭" @click="close">×</button>
-      <div class="workspace" :class="{ 'workspace-conversation': showProject || showChat || activePanel === 'voice' }">
+      <div class="workspace" :class="{ 'workspace-conversation': showProject || showChat }">
         <div class="player-pane">
           <div class="player-stage">
           <div class="video-title" :title="record?.name || video.name">{{ record?.name || video.name || '个人笔记' }}</div>
@@ -65,18 +65,13 @@
             <button type="button" :aria-pressed="activePanel === 'notes'" @click="openPanel('notes')">笔记</button>
             <button type="button" :aria-pressed="activePanel === 'subtitles'" @click="openPanel('subtitles')">原字幕</button>
             <button type="button" :aria-pressed="showChat" @click="openPanel('chat')">问 AI</button>
-            <button type="button" :aria-pressed="activePanel === 'voice'" @click="openPanel('voice')">实时语音</button>
             <button type="button" :aria-pressed="showProject" @click="openPanel('project')">口播</button>
           </nav>
           <RecordingChat v-if="record && chatOpened" v-show="showChat" ref="chatPanel"
             :key="record.id" :active="showChat" :video-id="record.id" :video-name="record.name"
             :report="report" :report-version="reportVersion" :has-subtitle="!!originalSubtitle"
-            :has-key="savedAISettings?.hasKey" :can-prepare="!record.missing"
+            :has-key="savedAISettings?.hasKey" :can-prepare="!record.missing" :get-voice-position="pauseForVoice"
             @prepare="showAnalysisSetup" @use-script="useAsScript" />
-          <VideoVoiceChat v-if="record && activePanel === 'voice'" ref="voicePanel" :key="`voice-${record.id}`"
-            :video-id="record.id" :report-id="report?.id" :has-subtitle="!!originalSubtitle"
-            :has-key="savedAISettings?.hasKey" :can-prepare="!record.missing"
-            :get-position="pauseForVoice" @prepare="showAnalysisSetup" />
           <SpeakingProject v-if="record && projectOpened" v-show="showProject" ref="projectPanel"
             :key="record.id" :active="showProject" :video-id="record.id" :report="report" :has-key="savedAISettings?.hasKey"
             :has-subtitle="!!originalSubtitle"
@@ -190,7 +185,6 @@ import VideoFrame from './VideoFrame.vue';
 import VideoAnnotations from './VideoAnnotations.vue';
 import SpeakingProject from './SpeakingProject.vue';
 import RecordingChat from './RecordingChat.vue';
-import VideoVoiceChat from './VideoVoiceChat.vue';
 const currentTime = ref(0), annotationsPanel = ref(null);
 function playbackUpdate(event) {
   const video = event.target;
@@ -204,7 +198,7 @@ import { applyProgress, createAnalysisPlan } from '../ai/progress.mjs';
 const task = ref(null), cancelRequested = ref(false), recoverable = ref(false), recovering = ref(false);
 const props = defineProps({ video: { type: Object, required: true }, startInProject: Boolean });
 const emit = defineEmits(['close', 'updated', 'open-recording', 'record-script']);
-const projectPanel = ref(null), chatPanel = ref(null), voicePanel = ref(null);
+const projectPanel = ref(null), chatPanel = ref(null);
 const chatOpened = ref(false);
 const analysisSetup = ref(null), analysisConsent = ref(null);
 const projectOpened = ref(props.startInProject);
@@ -254,7 +248,7 @@ function pauseForVoice() {
   return player.value?.currentTime;
 }
 function videoStarted(event) {
-  voicePanel.value?.stop('视频开始播放，语音对话已结束。');
+  chatPanel.value?.stopVoice('视频开始播放，语音对话已结束。');
   reader.stop();
   playbackUpdate(event);
 }

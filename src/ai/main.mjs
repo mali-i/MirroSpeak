@@ -14,7 +14,7 @@ import { parseReportResponse } from './report-response.mjs';
 import { subtitleText } from './subtitles.mjs';
 import { analyze, askAboutRecording, checkConnection, setRequestTransport } from './qwen.mjs';
 import { videoChats } from './recording-chat.mjs';
-import { openVideoRealtime, realtimeUrl, videoSessionConfig } from './video-realtime.mjs';
+import { openVideoRealtime, realtimeUrl, trackVoiceTurns, videoSessionConfig } from './video-realtime.mjs';
 import { speakingProjects } from './speaking-projects.mjs';
 import { DEFAULT_BASE_URL, DEFAULT_MODEL, normalizeBaseUrl } from './endpoint.mjs';
 
@@ -140,34 +140,59 @@ export function registerAI({ withDirectoryAccess, getDirectoryAccessForPath, fet
   handle('project-chat', (input, event) => runChat(`project:${input.id}`, event,
     () => projects.chatContext(input), (data, answer) => projects.saveTurn(input.id, data, answer)));
   handle('video-chat-cancel', ({ videoId }, event) => cancelChat(`video:${videoId}`, event));
-  handle('video-chat', (input, event) => runChat(`video:${input.videoId}`, event,
-    () => conversations.context(input), (data, answer) => conversations.saveTurn(input.videoId, data, answer)));
   const voiceSessions = new Map();
-  handle('video-voice-start', ({ sessionId, videoId, reportId, position }, event) => {
+  handle('video-chat', (input, event) => runChat(`video:${input.videoId}`, event,
+    () => {
+      if ([...voiceSessions.values()].some(task => task.videoId === input.videoId)) throw new Error('请先结束实时语音。');
+      return conversations.context(input);
+    }, (data, answer) => conversations.saveTurn(input.videoId, data, answer)));
+  handle('video-voice-start', ({ sessionId, videoId, reportId, position, includeSubtitle }, event) => {
     const { sender, senderFrame } = event;
     if (senderFrame !== sender.mainFrame || typeof sessionId !== 'string' || !sessionId || sessionId.length > 80) {
       throw new Error('实时语音会话无效。');
     }
+    if (chatTasks.has(`video:${videoId}`) || [...voiceSessions].some(([owner, task]) => owner !== sender && task.videoId === videoId)) {
+      throw new Error('这段视频已有进行中的问答，请结束后重试。');
+    }
     const apiKey = key();
     const url = realtimeUrl(configuredBaseUrl());
-    const config = videoSessionConfig(records().find(item => item.id === videoId), { reportId, position });
+    const { config, sources } = videoSessionConfig(records().find(item => item.id === videoId), {
+      reportId, position, includeSubtitle: includeSubtitle !== false, history: conversations.recentHistory(videoId),
+    });
     voiceSessions.get(sender)?.connection.stop();
 
     const notify = message => {
       if (!sender.isDestroyed()) sender.send('ai:video-voice-event', { sessionId, ...message });
     };
-    const task = { sessionId, connection: null };
+    const task = { sessionId, videoId, connection: null };
+    const trackTurn = trackVoiceTurns({
+      onDraft: draft => notify({ draft }),
+      onComplete: ({ id, question, answer }) => {
+        const turns = conversations.saveTurn(videoId, { id, question, sources, mode: 'voice' }, answer);
+        notify({ turn: turns.at(-1) });
+      },
+    });
     const onDestroyed = () => task.connection.stop();
     const onNavigate = (_event, _url, isInPlace, isMainFrame) => {
       if (isMainFrame && !isInPlace) task.connection.stop();
     };
     task.connection = openVideoRealtime({
       url, apiKey, config,
-      onEvent: providerEvent => notify({ event: providerEvent }),
+      onEvent: providerEvent => {
+        try { trackTurn.accept(providerEvent); }
+        catch {
+          task.connection.stop();
+          notify({ error: '语音转写保存失败，请重新开始对话。' });
+          return;
+        }
+        notify({ event: providerEvent });
+      },
       onClose: error => {
         voiceSessions.delete(sender);
         sender.removeListener('destroyed', onDestroyed);
         sender.removeListener('did-start-navigation', onNavigate);
+        try { trackTurn.flush(); }
+        catch { error = '语音转写保存失败，请重新开始对话。'; }
         if (error) notify({ error });
       },
     });

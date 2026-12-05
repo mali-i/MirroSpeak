@@ -7,11 +7,11 @@
           <p role="alert">{{ loadError }}</p>
           <button type="button" class="prepare-video" @click="loadVideoChat">重新加载</button>
         </div>
-        <div v-else-if="!turns.length && !pendingQuestion" class="chat-empty">
+        <div v-else-if="!turns.length && !pendingQuestion && !voiceDrafts.length" class="chat-empty">
           <span class="assistant-mark" aria-hidden="true">✦</span>
           <h3>{{ project ? '今天想怎么打磨这条口播？' : '想了解这段视频的什么内容？' }}</h3>
           <button v-if="canPrepare && !hasVideoMaterial" type="button" class="prepare-video" @click="$emit('prepare')">生成视频笔记</button>
-          <div class="suggestions">
+          <div v-if="!voiceActive" class="suggestions">
             <button v-for="suggestion in suggestions" :key="suggestion.label" type="button"
               :disabled="!!question.trim() || !!busy" @click="useSuggestion(suggestion.prompt)">
               <span>{{ suggestion.label }}</span><span aria-hidden="true">↗</span>
@@ -22,7 +22,10 @@
           <li v-for="turn in turns" :key="turn.id" class="turn">
             <p class="question"><span class="sr-only">你：</span>{{ turn.question }}</p>
             <article class="assistant-message" aria-label="千问回复">
-              <header class="assistant-header"><span class="assistant-mark" aria-hidden="true">✦</span><strong>千问</strong></header>
+              <header class="assistant-header">
+                <span class="assistant-mark" aria-hidden="true">✦</span><strong>千问</strong>
+                <span v-if="turn.mode === 'voice'" class="voice-label">语音</span>
+              </header>
               <ChatReply :text="turn.answer" />
               <div class="reply-actions">
                 <button type="button" class="quiet" @click="copyReply(turn)">{{ copiedTurn === turn.id ? '已复制' : '复制回复' }}</button>
@@ -36,6 +39,15 @@
                   </ul>
                 </details>
               </div>
+            </article>
+          </li>
+          <li v-for="turn in voiceDrafts" :key="turn.id" class="turn">
+            <p v-if="turn.question" class="question"><span class="sr-only">你：</span>{{ turn.question }}</p>
+            <article v-if="turn.answer" class="assistant-message" aria-label="千问语音回复">
+              <header class="assistant-header">
+                <span class="assistant-mark" aria-hidden="true">✦</span><strong>千问</strong><span class="voice-label">语音</span>
+              </header>
+              <p class="voice-draft">{{ turn.answer }}</p>
             </article>
           </li>
           <li v-if="pendingQuestion" class="turn">
@@ -52,15 +64,17 @@
 
     <div class="composer-area">
       <p v-if="error" class="project-error" role="alert">{{ error }}</p>
+      <p v-if="voiceFeedback" :class="voiceFeedback.error ? 'project-error' : 'voice-feedback'"
+        :role="voiceFeedback.error ? 'alert' : 'status'">{{ voiceFeedback.message }}</p>
       <p v-if="loadError && turns.length" class="project-error" role="alert">
         {{ loadError }} <button type="button" @click="loadVideoChat">重新加载</button>
       </p>
-      <form class="chat-form" @submit.prevent="ask">
-        <textarea ref="questionInput" v-model="question" rows="2" maxlength="4000" aria-label="提问"
+      <form class="chat-form" :class="{ 'chat-form-live': voiceActive }" @submit.prevent="ask">
+        <textarea v-show="!voiceActive" ref="questionInput" v-model="question" rows="2" maxlength="4000" aria-label="提问"
           :readonly="!!busy" :placeholder="pendingQuestion ? '正在等待回复' : project ? '继续问这条口播…' : '问问这段视频…'"
           @keydown.enter="onEnter" />
         <div class="composer-toolbar">
-          <div class="context" aria-label="本轮上下文">
+          <div v-show="!voiceActive" class="context" aria-label="本轮上下文">
             <span v-if="report" class="context-chip" :title="report.title">笔记{{ reportVersion ? ` v${reportVersion}` : '' }} · {{ report.title }}</span>
             <span v-if="!project && hasSubtitle && currentSubtitle" class="context-chip">当前视频原字幕</span>
             <span v-if="selectedScript" class="context-chip">脚本 {{ versionName(selectedScript.id) }}</span>
@@ -71,13 +85,17 @@
               </select>
             </div>
           </div>
+          <VideoVoiceChat v-if="getVoicePosition" ref="voiceControl" :video-id="videoId" :report-id="report?.id"
+            :has-subtitle="hasSubtitle && currentSubtitle" :has-key="hasKey" :disabled="(!voiceActive && busy) || !!loadError"
+            :get-position="getVoicePosition" @active-change="voiceChanged" @feedback="voiceFeedback = $event"
+            @draft="updateVoiceDraft" @turn="saveVoiceTurn" />
           <button v-if="pendingQuestion" type="button" class="send-button" aria-label="停止生成" title="停止生成"
             :disabled="cancelling" @click="cancelChat"><span class="stop-symbol" aria-hidden="true"></span></button>
-          <button v-else class="send-button" :disabled="!canSend" aria-label="发送" title="发送 (Enter)">
+          <button v-else v-show="!voiceActive" class="send-button" :disabled="!canSend" aria-label="发送" title="发送 (Enter)">
             <span aria-hidden="true">↑</span>
           </button>
         </div>
-        <details ref="subtitlePicker" class="subtitle-picker">
+        <details v-show="!voiceActive" ref="subtitlePicker" class="subtitle-picker">
           <summary>选择原字幕<span v-if="selectedSubtitles.length"> · 已选 {{ selectedSubtitles.length }} 段</span></summary>
           <fieldset v-if="subtitleChoices.length" class="subtitle-choices" :disabled="!!busy">
             <legend class="sr-only">选择本轮要附加原字幕的视频</legend>
@@ -93,7 +111,10 @@
       <div class="composer-note">
         <span v-if="!hasKey">请先在设置中配置百炼。</span>
         <span v-else-if="!hasContext">{{ project ? '先生成视频笔记，或选择原字幕或脚本。' : '请为当前视频生成笔记或选用原字幕。' }}</span>
-        <template v-else><span>发送文本到百炼，可能产生费用</span><span class="shortcut">Enter 发送 · Shift + Enter 换行</span></template>
+        <template v-else>
+          <span>{{ getVoicePosition ? '文字和麦克风音频发送至百炼，语音转写保存在本机' : '发送文本到百炼' }}，可能产生费用</span>
+          <span v-if="!voiceActive" class="shortcut">Enter 发送 · Shift + Enter 换行</span>
+        </template>
       </div>
     </div>
   </section>
@@ -102,6 +123,7 @@
 <script setup>
 import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue';
 import ChatReply from './ChatReply.vue';
+import VideoVoiceChat from './VideoVoiceChat.vue';
 
 const props = defineProps({
   videoId: { type: String, required: true },
@@ -115,6 +137,7 @@ const props = defineProps({
   active: Boolean,
   disabled: Boolean,
   canPrepare: Boolean,
+  getVoicePosition: Function,
 });
 const emit = defineEmits(['busy', 'project-update', 'prepare', 'use-script']);
 const videoTurns = ref([]);
@@ -133,6 +156,7 @@ const pendingQuestion = ref('');
 const cancelling = ref(false);
 const showLatest = ref(false);
 const copiedTurn = ref('');
+const voiceControl = ref(null), voiceActive = ref(false), voiceFeedback = ref(null), voiceDrafts = ref([]);
 const turns = computed(() => props.project ? props.project.turns : videoTurns.value);
 const recordings = computed(() => props.project?.recordings || relatedRecordings.value);
 const comparisonChoices = computed(() => recordings.value.filter(item => item.videoId !== props.videoId && item.reportId));
@@ -148,7 +172,7 @@ const hasVideoMaterial = computed(() => !!(props.report || props.hasSubtitle));
 const hasContext = computed(() => props.project
   ? !!(props.report || comparison.value || props.selectedScript || selectedSubtitles.value.length)
   : !!(props.report || (props.hasSubtitle && currentSubtitle.value)));
-const busy = computed(() => loading.value || !!pendingQuestion.value || props.disabled);
+const busy = computed(() => loading.value || !!pendingQuestion.value || props.disabled || voiceActive.value);
 const canSend = computed(() => !busy.value && !loadError.value && props.hasKey && hasContext.value && !!question.value.trim());
 const suggestions = computed(() => props.project ? [
   { label: '整理一份 60 秒口播稿', prompt: '请把这次试讲整理成一份 60 秒口播稿，保留我的核心观点和例子。' },
@@ -171,11 +195,40 @@ watch(transcript, (element, _, onCleanup) => {
   onCleanup(() => observer.disconnect());
 });
 watch(() => props.active, async active => {
-  if (!active) return;
+  if (!active) { stopVoice(); return; }
   if (!props.project && !pendingQuestion.value) await loadVideoChat();
   await scrollToLatest();
 }, { immediate: true });
 
+function stopVoice(message) {
+  voiceControl.value?.stop(message);
+}
+async function voiceChanged(active) {
+  voiceActive.value = active;
+  if (active) {
+    error.value = '';
+    await scrollToLatest();
+    return;
+  }
+  voiceDrafts.value = [];
+  if (props.active && voiceControl.value?.$el.contains(document.activeElement)) {
+    await nextTick();
+    questionInput.value?.focus();
+  }
+}
+function updateVoiceDraft(draft) {
+  const follow = !showLatest.value;
+  const index = voiceDrafts.value.findIndex(turn => turn.id === draft.id);
+  if (draft.discard) {
+    if (index !== -1) voiceDrafts.value.splice(index, 1);
+  } else if (index === -1) voiceDrafts.value.push(draft);
+  else voiceDrafts.value[index] = draft;
+  if (follow) scrollToLatest();
+}
+function saveVoiceTurn(turn) {
+  if (!videoTurns.value.some(item => item.id === turn.id)) videoTurns.value.push(turn);
+  updateVoiceDraft({ id: turn.id, discard: true });
+}
 function versionName(id) {
   const index = props.project?.scripts.findIndex(item => item.id === id) ?? -1;
   return index < 0 ? '已不可用' : `v${index + 1}`;
@@ -286,7 +339,7 @@ async function copyReply(turn) {
 onBeforeUnmount(() => {
   if (pendingQuestion.value) call(`${action.value}-cancel`, requestTarget.value).catch(() => {});
 });
-defineExpose({ canLeave: () => !pendingQuestion.value });
+defineExpose({ canLeave: () => !pendingQuestion.value, stopVoice });
 </script>
 
 <style scoped>
@@ -306,6 +359,10 @@ defineExpose({ canLeave: () => !pendingQuestion.value });
 .chat-view button:disabled { cursor: default; opacity: .55; }
 .chat-view :is(button, input, select, textarea, summary):focus-visible { outline: 2px solid #367553; outline-offset: 2px; }
 .assistant-header, .reply-actions, .composer-toolbar, .context, .composer-note { display: flex; align-items: center; }
+.voice-label { color: var(--chat-muted); font-size: 11px; font-weight: 400; }
+.voice-draft { margin: 10px 0 0; white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.7; }
+.voice-feedback { margin: 0 0 6px; color: var(--chat-muted); font-size: 12px; }
+.chat-form.chat-form-live { border-color: #bfd6c8; background: #f7faf8; }
 .composer-toolbar, .composer-note { justify-content: space-between; }
 .prepare-video { margin: 0 0 12px; padding: 6px 10px; border: 1px solid var(--chat-line); border-radius: 7px; background: var(--chat-tint); }
 .chat-view, .transcript-frame, .transcript { flex: 1; min-height: 0; min-width: 0; }

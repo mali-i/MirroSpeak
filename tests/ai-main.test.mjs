@@ -228,6 +228,10 @@ test('IPC lifecycle: private key, report versions, edits, relocation, and provid
     assert.equal(context.开始对话时的播放进度秒数, 7);
     assert.equal(context.原字幕, (await invoke('open', { id: original.id })).data.originalSubtitle);
     assert.match(context.视频笔记, /笔记/);
+    const videoTarget = { videoId: original.id, reportId: first.id };
+    const existingTurns = (await invoke('video-chat-open', videoTarget)).data.turns;
+    assert.deepEqual(context.最近的问答.at(-1), { 问: existingTurns.at(-1).question, 答: existingTurns.at(-1).answer });
+    assert.match((await invoke('video-chat', { ...videoTarget, question: '文字追问' })).error, /结束实时语音/);
     const append = (event, sessionId) => globalThis.__aiTest.listeners.get('ai:video-voice-audio')(event, {
       sessionId, pcm: new Uint8Array([0, 255]),
     });
@@ -241,11 +245,46 @@ test('IPC lifecycle: private key, report versions, edits, relocation, and provid
     assert.deepEqual(socket.sent[1], { type: 'input_audio_buffer.append', audio: 'AP8=' });
     socket.receive({ type: 'response.audio.delta', delta: 'AP8=' });
     assert.deepEqual(events.at(-1), { sessionId: voiceRequest.sessionId, event: { type: 'response.audio.delta', delta: 'AP8=' } });
+
+    socket.receive({ type: 'input_audio_buffer.speech_started', item_id: 'question-1' });
+    socket.receive({ type: 'conversation.item.input_audio_transcription.delta', item_id: 'question-1', text: '换个', stash: '开场' });
+    assert.equal(events.at(-2).draft.question, '换个开场');
+    socket.receive({ type: 'input_audio_buffer.committed', item_id: 'question-1' });
+    socket.receive({ type: 'response.created', response: { id: 'reply-1' } });
+    socket.receive({ type: 'response.audio_transcript.delta', response_id: 'reply-1', delta: '从一个故事' });
+    assert.equal(events.at(-2).draft.answer, '从一个故事');
+    socket.receive({ type: 'response.done', response: {
+      id: 'reply-1', status: 'completed', output: [{ content: [{ type: 'audio', transcript: '从一个故事讲起。' }] }],
+    } });
+    assert.equal((await invoke('video-chat-open', videoTarget)).data.turns.length, existingTurns.length);
+    const finalRecognition = { type: 'conversation.item.input_audio_transcription.completed', item_id: 'question-1', transcript: '换个开场。' };
+    socket.receive(finalRecognition);
+    const savedVoice = events.at(-2).turn;
+    assert.equal(savedVoice.mode, 'voice');
+    assert.equal(savedVoice.question, '换个开场。');
+    assert.equal(savedVoice.answer, '从一个故事讲起。');
+    assert.equal(savedVoice.sources.reports[0].reportId, first.id);
+    socket.receive(finalRecognition);
+
+    socket.receive({ type: 'input_audio_buffer.committed', item_id: 'question-2' });
+    socket.receive({ type: 'conversation.item.input_audio_transcription.completed', item_id: 'question-2', transcript: '第二个问题' });
+    socket.receive({ type: 'response.created', response: { id: 'reply-2' } });
+    socket.receive({ type: 'response.audio_transcript.delta', response_id: 'reply-2', delta: '被打断的回复' });
+    socket.receive({ type: 'response.done', response: { id: 'reply-2', status: 'cancelled' } });
+    assert.equal(events.at(-2).draft.discard, true);
     await invoke('video-voice-stop', { sessionId: 'stale' });
     assert.equal(socket.readyState, 1);
     await invoke('video-voice-stop', { sessionId: voiceRequest.sessionId });
     assert.equal(socket.readyState, 3);
     assert.equal(sender.listenerCount('did-start-navigation'), 0);
+    assert.deepEqual((await invoke('video-chat-open', videoTarget)).data.turns, [...existingTurns, savedVoice]);
+    let followUpMessages;
+    globalThis.fetch = async (_url, options) => {
+      followUpMessages = JSON.parse(options.body).messages;
+      return sse({ choices: [{ index: 0, finish_reason: 'stop', delta: { content: '可以这样改。' } }] });
+    };
+    assert.equal((await invoke('video-chat', { ...videoTarget, question: '再说短一些' })).success, true);
+    assert.equal(followUpMessages.at(-2).content, savedVoice.answer);
   } finally { globalThis.fetch = oldFetch; globalThis.WebSocket = nativeWebSocket; delete globalThis.__aiTest; await fs.rm(dir, { recursive: true, force: true }); }
 });
 

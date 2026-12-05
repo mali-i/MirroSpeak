@@ -16,13 +16,14 @@ export function sourceReferences(materials) {
   return materials.map(({ text, ...reference }) => reference);
 }
 
-export function chatTurn({ question, sources }, answer) {
-  return { id: randomUUID(), question, answer, sources };
+export function chatTurn({ id = randomUUID(), question, sources, mode }, answer) {
+  return { id, question, answer, sources, ...(mode && { mode }) };
 }
 
 export function videoChats(database, videos, projects) {
   const sessions = () => database.get('videoChats', []);
   const history = videoId => sessions().find(item => item.videoId === videoId)?.turns || [];
+  const recentHistory = videoId => history(videoId).slice(-8);
   const video = id => videos().find(item => item.id === id);
   function requireVideo(videoId) {
     const record = video(videoId);
@@ -30,6 +31,7 @@ export function videoChats(database, videos, projects) {
     return record;
   }
   return {
+    recentHistory,
     open(videoId) {
       requireVideo(videoId);
       return {
@@ -60,7 +62,7 @@ export function videoChats(database, videos, projects) {
           reports,
           ...(subtitles.length && { subtitles }),
         },
-        history: history(videoId).slice(-8),
+        history: recentHistory(videoId),
         sources: {
           reports: sourceReferences(reports),
           ...(subtitles.length && { subtitles: sourceReferences(subtitles) }),
