@@ -32,10 +32,8 @@ export function speakingProjects(database, videos) {
       ...project,
       recordings: project.recordings.map(item => {
         const record = byId.get(item.videoId);
-        const report = record?.reports.filter(report => report.schemaVersion === 2).at(-1);
         return {
           ...item, name: record?.name || '视频',
-          ...(report && { reportId: report.id, reportTitle: report.title }),
           hasSubtitle: !!record?.originalSubtitle,
         };
       }),
@@ -87,17 +85,10 @@ export function speakingProjects(database, videos) {
       project.scripts.push({ id: randomUUID(), text, createdAt: new Date().toISOString() });
       return save(project);
     },
-    chatContext({ id, videoId, reportId, comparisonVideoId, comparisonReportId, subtitleVideoIds = [], scriptVersionId, question }) {
+    chatContext({ id, videoId, reportId, subtitleVideoIds = [], scriptVersionId, question }) {
       const project = get(id);
-      const refs = [{ videoId, reportId }];
-      if (comparisonVideoId && comparisonVideoId !== videoId) {
-        refs.push({ videoId: comparisonVideoId, reportId: comparisonReportId });
-      }
-      const reports = refs.flatMap(ref => {
-        if (!project.recordings.some(item => item.videoId === ref.videoId)) throw new Error('引用的视频不在这条口播中。');
-        if (!ref.reportId) return [];
-        return [reportMaterial(video(ref.videoId), ref.reportId)];
-      });
+      if (!project.recordings.some(item => item.videoId === videoId)) throw new Error('引用的视频不在这条口播中。');
+      const reports = reportId ? [reportMaterial(video(videoId), reportId)] : [];
       if (!Array.isArray(subtitleVideoIds) || new Set(subtitleVideoIds).size !== subtitleVideoIds.length) throw new Error('选择的原字幕无效。');
       const subtitles = subtitleVideoIds.map(videoId => {
         if (!project.recordings.some(item => item.videoId === videoId)) throw new Error('引用的视频不在这条口播中。');

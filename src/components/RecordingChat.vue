@@ -78,12 +78,6 @@
             <span v-if="report" class="context-chip" :title="report.title">笔记{{ reportVersion ? ` v${reportVersion}` : '' }} · {{ report.title }}</span>
             <span v-if="!project && hasSubtitle && currentSubtitle" class="context-chip">当前视频原字幕</span>
             <span v-if="selectedScript" class="context-chip">脚本 {{ versionName(selectedScript.id) }}</span>
-            <div v-if="comparisonChoices.length" class="comparison-picker">
-              <select v-model="comparisonId" aria-label="对比其他录制的分析" :disabled="!!busy" :title="comparison?.reportTitle">
-                <option value="">{{ comparison ? '清除对比分析' : '+ 对比分析' }}</option>
-                <option v-for="item in comparisonChoices" :key="item.videoId" :value="item.videoId">{{ item.name }} · {{ item.reportTitle }}</option>
-              </select>
-            </div>
           </div>
           <VideoVoiceChat v-if="getVoicePosition" ref="voiceControl" :video-id="videoId" :report-id="report?.id"
             :has-subtitle="hasSubtitle && currentSubtitle" :has-key="hasKey" :disabled="(!voiceActive && busy) || !!loadError"
@@ -146,7 +140,6 @@ const loading = ref(false);
 const loadError = ref('');
 const error = ref('');
 const question = ref('');
-const comparisonId = ref('');
 const subtitlePicker = ref(null);
 const selectedSubtitleIds = ref([]);
 const currentSubtitle = ref(true);
@@ -159,8 +152,6 @@ const copiedTurn = ref('');
 const voiceControl = ref(null), voiceActive = ref(false), voiceFeedback = ref(null), voiceDrafts = ref([]);
 const turns = computed(() => props.project ? props.project.turns : videoTurns.value);
 const recordings = computed(() => props.project?.recordings || relatedRecordings.value);
-const comparisonChoices = computed(() => recordings.value.filter(item => item.videoId !== props.videoId && item.reportId));
-const comparison = computed(() => comparisonChoices.value.find(item => item.videoId === comparisonId.value));
 const subtitleChoices = computed(() => {
   const choices = recordings.value.filter(item => item.videoId !== props.videoId && item.hasSubtitle);
   if (props.hasSubtitle) choices.unshift({ videoId: props.videoId, name: props.videoName || recordings.value.find(item => item.videoId === props.videoId)?.name });
@@ -170,7 +161,7 @@ const selectedSubtitles = computed(() => subtitleChoices.value.filter(item =>
   !props.project && item.videoId === props.videoId ? currentSubtitle.value : selectedSubtitleIds.value.includes(item.videoId)));
 const hasVideoMaterial = computed(() => !!(props.report || props.hasSubtitle));
 const hasContext = computed(() => props.project
-  ? !!(props.report || comparison.value || props.selectedScript || selectedSubtitles.value.length)
+  ? !!(props.report || props.selectedScript || selectedSubtitles.value.length)
   : !!(props.report || (props.hasSubtitle && currentSubtitle.value)));
 const busy = computed(() => loading.value || !!pendingQuestion.value || props.disabled || voiceActive.value);
 const canSend = computed(() => !busy.value && !loadError.value && props.hasKey && hasContext.value && !!question.value.trim());
@@ -248,7 +239,6 @@ async function loadVideoChat() {
     const result = await call('video-chat-open', { videoId: props.videoId });
     videoTurns.value = result.turns;
     relatedRecordings.value = result.recordings;
-    if (!comparison.value) comparisonId.value = '';
     selectedSubtitleIds.value = selectedSubtitles.value.map(item => item.videoId).filter(id => id !== props.videoId);
   } catch (e) {
     loadError.value = e.message;
@@ -298,8 +288,6 @@ async function ask() {
     const result = await call(action.value, {
       ...requestTarget.value,
       reportId: props.report?.id,
-      comparisonVideoId: comparison.value?.videoId,
-      comparisonReportId: comparison.value?.reportId,
       subtitleVideoIds: selectedSubtitles.value.map(item => item.videoId),
       scriptVersionId: props.selectedScript?.id,
       question: pendingQuestion.value,
@@ -480,8 +468,8 @@ defineExpose({ canLeave: () => !pendingQuestion.value, stopVoice });
 .chat-form textarea::placeholder { color: var(--chat-muted); }
 .composer-toolbar { align-items: end; gap: 7px; }
 .context { flex: 1; flex-wrap: wrap; min-width: 0; gap: 4px; }
-.context-chip, .comparison-picker select {
-  max-width: 100%;
+.context-chip {
+  max-width: min(100%, 205px);
   overflow: hidden;
   padding: 3px 7px;
   border: 1px solid var(--chat-line);
@@ -492,9 +480,6 @@ defineExpose({ canLeave: () => !pendingQuestion.value, stopVoice });
   text-overflow: ellipsis;
   background: #f8faf8;
 }
-.context-chip { max-width: min(100%, 205px); }
-.comparison-picker { min-width: 0; max-width: min(100%, 170px); }
-.comparison-picker select { cursor: pointer; }
 .subtitle-picker { margin-top: 4px; color: var(--chat-muted); font-size: 12px; }
 .subtitle-picker summary { width: fit-content; padding: 3px 7px; cursor: pointer; }
 .subtitle-picker summary span { color: var(--chat-accent); }

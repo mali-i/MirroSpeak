@@ -376,14 +376,14 @@ async function testSpeakingProject({ invoke, ai, original, recovered, relocated,
     assert.equal(requests.length, 1);
 
     const continuation = await invoke('project-chat', {
-      id, videoId: retake.videoId, comparisonVideoId: original.id, comparisonReportId: reportId,
+      id, videoId: retake.videoId,
       subtitleVideoIds, scriptVersionId, question: '把它改得更口语化',
     });
     assert.equal(continuation.success, true, continuation.error);
     assert.equal(continuation.data.turns.length, 2);
     assert.equal(requests[1].messages[2].content, '这是一份口播稿。');
     const { context } = JSON.parse(requests[1].messages.at(-1).content);
-    assert.equal(context.reports.length, 1);
+    assert.deepEqual(context.reports, []);
     assert.deepEqual(context.subtitles, [{
       videoId: original.id, name: path.basename(relocated), text: recovered.data.originalSubtitle,
     }]);

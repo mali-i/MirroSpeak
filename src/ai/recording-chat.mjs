@@ -39,13 +39,11 @@ export function videoChats(database, videos, projects) {
         recordings: projects.describe(projects.forVideo(videoId))?.recordings || [],
       };
     },
-    context({ videoId, reportId, comparisonVideoId, comparisonReportId, subtitleVideoIds = [], question }) {
+    context({ videoId, reportId, subtitleVideoIds = [], question }) {
       const current = requireVideo(videoId);
       const project = projects.forVideo(videoId);
-      const isComparison = id => id !== videoId && project?.recordings.some(item => item.videoId === id);
-      if (comparisonVideoId && !isComparison(comparisonVideoId)) throw new Error('该视频无法用于这次对比。');
       if (!Array.isArray(subtitleVideoIds) || new Set(subtitleVideoIds).size !== subtitleVideoIds.length
-          || subtitleVideoIds.some(id => id !== videoId && !isComparison(id))) {
+          || subtitleVideoIds.some(id => id !== videoId && !project?.recordings.some(item => item.videoId === id))) {
         throw new Error('选择的原字幕无效。');
       }
       if (!reportId && !subtitleVideoIds.includes(videoId)) throw new Error('请先为当前视频生成笔记或添加原字幕。');
@@ -53,7 +51,6 @@ export function videoChats(database, videos, projects) {
         throw new Error('问题不能为空，最多 4000 字。');
       }
       const reports = reportId ? [reportMaterial(current, reportId)] : [];
-      if (comparisonVideoId) reports.push(reportMaterial(video(comparisonVideoId), comparisonReportId));
       const subtitles = subtitleVideoIds.map(id => subtitleMaterial(video(id)));
       return {
         question: question.trim(),
