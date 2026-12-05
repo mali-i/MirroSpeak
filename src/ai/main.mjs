@@ -14,6 +14,7 @@ import { parseReportResponse } from './report-response.mjs';
 import { subtitleText } from './subtitles.mjs';
 import { analyze, askAboutRecording, checkConnection, setRequestTransport } from './qwen.mjs';
 import { videoChats } from './recording-chat.mjs';
+import { openVideoRealtime, realtimeUrl, videoSessionConfig } from './video-realtime.mjs';
 import { speakingProjects } from './speaking-projects.mjs';
 import { DEFAULT_BASE_URL, DEFAULT_MODEL, normalizeBaseUrl } from './endpoint.mjs';
 
@@ -141,6 +142,47 @@ export function registerAI({ withDirectoryAccess, getDirectoryAccessForPath, fet
   handle('video-chat-cancel', ({ videoId }, event) => cancelChat(`video:${videoId}`, event));
   handle('video-chat', (input, event) => runChat(`video:${input.videoId}`, event,
     () => conversations.context(input), (data, answer) => conversations.saveTurn(input.videoId, data, answer)));
+  const voiceSessions = new Map();
+  handle('video-voice-start', ({ sessionId, videoId, reportId, position }, event) => {
+    const { sender, senderFrame } = event;
+    if (senderFrame !== sender.mainFrame || typeof sessionId !== 'string' || !sessionId || sessionId.length > 80) {
+      throw new Error('实时语音会话无效。');
+    }
+    const apiKey = key();
+    const url = realtimeUrl(configuredBaseUrl());
+    const config = videoSessionConfig(records().find(item => item.id === videoId), { reportId, position });
+    voiceSessions.get(sender)?.connection.stop();
+
+    const notify = message => {
+      if (!sender.isDestroyed()) sender.send('ai:video-voice-event', { sessionId, ...message });
+    };
+    const task = { sessionId, connection: null };
+    const onDestroyed = () => task.connection.stop();
+    const onNavigate = (_event, _url, isInPlace, isMainFrame) => {
+      if (isMainFrame && !isInPlace) task.connection.stop();
+    };
+    task.connection = openVideoRealtime({
+      url, apiKey, config,
+      onEvent: providerEvent => notify({ event: providerEvent }),
+      onClose: error => {
+        voiceSessions.delete(sender);
+        sender.removeListener('destroyed', onDestroyed);
+        sender.removeListener('did-start-navigation', onNavigate);
+        if (error) notify({ error });
+      },
+    });
+    voiceSessions.set(sender, task);
+    sender.once('destroyed', onDestroyed);
+    sender.on('did-start-navigation', onNavigate);
+  });
+  handle('video-voice-stop', ({ sessionId }, { sender, senderFrame }) => {
+    const task = voiceSessions.get(sender);
+    if (senderFrame === sender.mainFrame && task?.sessionId === sessionId) task.connection.stop();
+  });
+  ipcMain.on('ai:video-voice-audio', ({ sender, senderFrame }, data) => {
+    const task = voiceSessions.get(sender);
+    if (task && senderFrame === sender.mainFrame && task.sessionId === data?.sessionId) task.connection.append(data.pcm);
+  });
   handle('tts-cancel', ({ requestId }, event) => {
     const task = speechTasks.get(event.sender);
     if (task?.requestId === requestId) task.controller.abort();
@@ -170,7 +212,7 @@ export function registerAI({ withDirectoryAccess, getDirectoryAccessForPath, fet
   });
   handle('settings', () => publicSettings());
   handle('configure', ({ apiKey, model, baseUrl = DEFAULT_BASE_URL }) => {
-    if (active || speechTasks.size || chatTasks.size) throw new Error('请等待当前任务结束后再修改配置。');
+    if (active || speechTasks.size || chatTasks.size || voiceSessions.size) throw new Error('请等待当前任务结束后再修改配置。');
     getModelProfile(model);
     if (apiKey !== undefined && typeof apiKey !== 'string') throw new Error('API Key 格式无效。');
     apiKey = apiKey?.trim();
@@ -188,7 +230,7 @@ export function registerAI({ withDirectoryAccess, getDirectoryAccessForPath, fet
     return publicSettings();
   });
   handle('forget-key', () => {
-    if (active || speechTasks.size || chatTasks.size) throw new Error('请等待当前任务结束。');
+    if (active || speechTasks.size || chatTasks.size || voiceSessions.size) throw new Error('请等待当前任务结束。');
     database.delete('encryptedKey');
   });
   handle('test', async () => {

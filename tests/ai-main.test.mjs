@@ -6,15 +6,17 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { build } from 'esbuild';
+import { EventEmitter } from 'node:events';
 
 // Exercise real IPC orchestration with isolated in-memory Electron/Store boundaries.
 test('IPC lifecycle: private key, report versions, edits, relocation, and provider configuration', async () => {
   const dir = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), 'videolog-ipc-')));
   const oldFetch = globalThis.fetch;
-  globalThis.__aiTest = { handlers: new Map(), values: {}, chosen: null, cacheDir: dir };
+  const nativeWebSocket = globalThis.WebSocket;
+  globalThis.__aiTest = { handlers: new Map(), listeners: new Map(), values: {}, chosen: null, cacheDir: dir };
   const electron = `
     const state = globalThis.__aiTest;
-    export const ipcMain = { handle: (name, fn) => state.handlers.set(name, fn) };
+    export const ipcMain = { handle: (name, fn) => state.handlers.set(name, fn), on: (name, fn) => state.listeners.set(name, fn) };
     export const app = { getPath: () => state.cacheDir };
     export const shell = { openExternal: async url => { state.openedUrl = url; } };
     export const dialog = { showOpenDialog: async () => ({ canceled: false, filePaths: [state.chosen] }) };
@@ -43,8 +45,9 @@ test('IPC lifecycle: private key, report versions, edits, relocation, and provid
     assert.deepEqual(globalThis.__aiTest.values.videos[0], { id: 'legacy-video', reports: [], originalSubtitle: '当前字幕' });
     assert.deepEqual(globalThis.__aiTest.values.speakingProjects[0].turns[0].sources.subtitles, [{ videoId: 'legacy-video', name: '旧录制' }]);
     const events = [];
-    const sender = { isDestroyed: () => false, send(_channel, event) { events.push(event); } };
-    const invoke = async (action, data) => globalThis.__aiTest.handlers.get(`ai:${action}`)({ sender }, data);
+    const sender = Object.assign(new EventEmitter(), { mainFrame: {}, isDestroyed: () => false, send(_channel, event) { events.push(event); } });
+    const senderEvent = { sender, senderFrame: sender.mainFrame };
+    const invoke = async (action, data) => globalThis.__aiTest.handlers.get(`ai:${action}`)(senderEvent, data);
     globalThis.__aiTest.values.encryptedKey = Buffer.from('encrypted:old-provider-key').toString('base64');
     globalThis.__aiTest.values.baseUrl = 'https://old-provider.example';
     assert.equal((await invoke('settings')).data.hasKey, false);
@@ -193,7 +196,57 @@ test('IPC lifecycle: private key, report versions, edits, relocation, and provid
     const longerVideo = await invoke('analyze', { filePath: relocated, duration: 901 });
     assert.equal(longerVideo.success, true, longerVideo.error);
     assert.equal((await invoke('analyze', { filePath: relocated, duration: 0 })).success, false);
-  } finally { globalThis.fetch = oldFetch; delete globalThis.__aiTest; await fs.rm(dir, { recursive: true, force: true }); }
+
+    let socket;
+    globalThis.WebSocket = class extends EventTarget {
+      constructor(url, options) {
+        super();
+        this.url = url;
+        this.options = options;
+        this.sent = [];
+        this.readyState = 0;
+        socket = this;
+      }
+      send(data) { this.sent.push(JSON.parse(data)); }
+      open() { this.readyState = 1; this.dispatchEvent(new Event('open')); }
+      receive(data) { this.dispatchEvent(new MessageEvent('message', { data: JSON.stringify(data) })); }
+      close() { this.readyState = 3; this.dispatchEvent(new Event('close')); }
+    };
+    const voiceRequest = { sessionId: 'voice-1', videoId: original.id, reportId: first.id, position: 7.4 };
+    assert.equal((await invoke('video-voice-start', voiceRequest)).success, false);
+    assert.equal(socket, undefined);
+    assert.equal((await invoke('configure', { apiKey: 'voice-test-key', model: 'qwen3.8-omni-flash',
+      baseUrl: 'https://ws-test.cn-beijing.maas.aliyuncs.com/compatible-mode/v1' })).success, true);
+    assert.equal((await invoke('video-voice-start', { ...voiceRequest, reportId: 'other-video-report' })).success, false);
+    const started = await invoke('video-voice-start', voiceRequest);
+    assert.equal(started.success, true, started.error);
+    assert.equal(socket.url, 'wss://ws-test.cn-beijing.maas.aliyuncs.com/api-ws/v1/realtime?model=qwen-audio-3.1-realtime-flash');
+    assert.equal(socket.options.headers.Authorization, 'Bearer voice-test-key');
+    socket.open();
+    assert.equal(socket.sent[0].type, 'session.update');
+    const context = JSON.parse(socket.sent[0].session.instructions.split('\n').at(-1));
+    assert.equal(context.开始对话时的播放进度秒数, 7);
+    assert.equal(context.原字幕, (await invoke('open', { id: original.id })).data.originalSubtitle);
+    assert.match(context.视频笔记, /笔记/);
+    const append = (event, sessionId) => globalThis.__aiTest.listeners.get('ai:video-voice-audio')(event, {
+      sessionId, pcm: new Uint8Array([0, 255]),
+    });
+    append(senderEvent, voiceRequest.sessionId);
+    assert.equal(socket.sent.length, 1);
+    socket.receive({ type: 'session.updated' });
+    append({ ...senderEvent, senderFrame: {} }, voiceRequest.sessionId);
+    append(senderEvent, 'stale');
+    assert.equal(socket.sent.length, 1);
+    append(senderEvent, voiceRequest.sessionId);
+    assert.deepEqual(socket.sent[1], { type: 'input_audio_buffer.append', audio: 'AP8=' });
+    socket.receive({ type: 'response.audio.delta', delta: 'AP8=' });
+    assert.deepEqual(events.at(-1), { sessionId: voiceRequest.sessionId, event: { type: 'response.audio.delta', delta: 'AP8=' } });
+    await invoke('video-voice-stop', { sessionId: 'stale' });
+    assert.equal(socket.readyState, 1);
+    await invoke('video-voice-stop', { sessionId: voiceRequest.sessionId });
+    assert.equal(socket.readyState, 3);
+    assert.equal(sender.listenerCount('did-start-navigation'), 0);
+  } finally { globalThis.fetch = oldFetch; globalThis.WebSocket = nativeWebSocket; delete globalThis.__aiTest; await fs.rm(dir, { recursive: true, force: true }); }
 });
 
 async function testVideoChat(invoke, video, otherId) {
