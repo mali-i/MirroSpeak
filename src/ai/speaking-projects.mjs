@@ -36,7 +36,7 @@ export function speakingProjects(database, videos) {
         return {
           ...item, name: record?.name || '视频',
           ...(report && { reportId: report.id, reportTitle: report.title }),
-          subtitleReportId: record?.originalSubtitles?.at(-1)?.reportId,
+          hasSubtitle: !!record?.originalSubtitle,
         };
       }),
     };
@@ -87,7 +87,7 @@ export function speakingProjects(database, videos) {
       project.scripts.push({ id: randomUUID(), text, createdAt: new Date().toISOString() });
       return save(project);
     },
-    chatContext({ id, videoId, reportId, comparisonVideoId, comparisonReportId, subtitleRefs = [], scriptVersionId, question }) {
+    chatContext({ id, videoId, reportId, comparisonVideoId, comparisonReportId, subtitleVideoIds = [], scriptVersionId, question }) {
       const project = get(id);
       const refs = [{ videoId, reportId }];
       if (comparisonVideoId && comparisonVideoId !== videoId) {
@@ -101,16 +101,12 @@ export function speakingProjects(database, videos) {
         if (!report) throw new Error('找不到被引用的分析版本。');
         return [{ ...ref, name: record.name, title: report.title, text: markdown(report).slice(0, 24000) }];
       });
-      if (!Array.isArray(subtitleRefs) || subtitleRefs.length > project.recordings.length) throw new Error('选择的原字幕无效。');
-      const selectedVideos = new Set();
-      const subtitles = subtitleRefs.map(ref => {
-        if (!ref || typeof ref.reportId !== 'string' || selectedVideos.has(ref.videoId)) throw new Error('选择的原字幕无效。');
-        if (!project.recordings.some(item => item.videoId === ref.videoId)) throw new Error('引用的视频不在这条口播中。');
-        const record = video(ref.videoId);
-        const subtitle = record?.originalSubtitles?.find(item => item.reportId === ref.reportId);
-        if (!subtitle) throw new Error('找不到选中视频的原字幕，请重新选择。');
-        selectedVideos.add(ref.videoId);
-        return { videoId: ref.videoId, reportId: subtitle.reportId, name: record.name, text: subtitle.text };
+      if (!Array.isArray(subtitleVideoIds) || new Set(subtitleVideoIds).size !== subtitleVideoIds.length) throw new Error('选择的原字幕无效。');
+      const subtitles = subtitleVideoIds.map(videoId => {
+        if (!project.recordings.some(item => item.videoId === videoId)) throw new Error('引用的视频不在这条口播中。');
+        const record = video(videoId);
+        if (!record?.originalSubtitle) throw new Error('选中的视频暂无原字幕。');
+        return { videoId, name: record.name, text: record.originalSubtitle };
       });
       const version = scriptVersionId ? script(project, scriptVersionId) : null;
       if (!reports.length && !subtitles.length && !version) throw new Error('请先分析一段录制，或选择原字幕或脚本版本。');

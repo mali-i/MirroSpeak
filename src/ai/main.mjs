@@ -11,25 +11,52 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import { fingerprint, identify, markdown } from './core.mjs';
 import { parseReportResponse } from './report-response.mjs';
+import { subtitleText } from './subtitles.mjs';
 import { analyze, askAboutRecording, checkConnection, setRequestTransport } from './qwen.mjs';
 import { speakingProjects } from './speaking-projects.mjs';
 import { DEFAULT_BASE_URL, DEFAULT_MODEL, normalizeBaseUrl } from './endpoint.mjs';
 
 // Separate from generic renderer-accessible configuration.
 const database = new Store({ name: 'video-notes' });
-const records = () => database.get('videos', []);
+function records() {
+  const videos = database.get('videos', []);
+  if (!videos.some(record => Object.hasOwn(record, 'originalSubtitles'))) return videos;
+
+  const normalized = videos.map(record => {
+    if (!Object.hasOwn(record, 'originalSubtitles')) return record;
+    const text = subtitleText(record);
+    if (text) record.originalSubtitle = text;
+    delete record.originalSubtitles;
+    return record;
+  });
+  database.set('videos', normalized);
+  return normalized;
+}
 const analysisPromptVersion = 5;
 const projects = speakingProjects(database, records);
 export const galleryProjectIndex = projects.galleryIndex;
 const writeRecord = record => database.set('videos', [...records().filter(item => item.id !== record.id), record]);
 function saveAnalysis(record, { originalSubtitle, ...report }) {
   record.reports.push(report);
-  if (originalSubtitle?.trim()) {
-    record.originalSubtitles = [...(record.originalSubtitles || []), { reportId: report.id, text: originalSubtitle }];
-  }
+  if (originalSubtitle?.trim()) record.originalSubtitle = originalSubtitle;
   delete record.pendingAnalysis;
   writeRecord(record);
   return record;
+}
+function migrateSubtitles() {
+  records();
+  const savedProjects = database.get('speakingProjects', []);
+  let changed = false;
+  for (const project of savedProjects) {
+    for (const turn of project.turns || []) {
+      for (const source of turn.sources?.subtitles || []) {
+        if (!Object.hasOwn(source, 'reportId')) continue;
+        delete source.reportId;
+        changed = true;
+      }
+    }
+  }
+  if (changed) database.set('speakingProjects', savedProjects);
 }
 export function linkedAccess(targetPath) {
   return database.get('access', []).find(item => path.resolve(item.path) === path.resolve(targetPath)) || null;
@@ -51,6 +78,7 @@ const speechTasks = new Map();
 const projectChats = new Map();
 
 export function registerAI({ withDirectoryAccess, getDirectoryAccessForPath, fetch: fetchImpl }) {
+  migrateSubtitles();
   if (fetchImpl) setRequestTransport(fetchImpl);
   const handle = (name, fn) => ipcMain.handle(`ai:${name}`, async (event, data) => {
     try { return { success: true, data: await fn(data, event) }; }
@@ -248,6 +276,15 @@ export function registerAI({ withDirectoryAccess, getDirectoryAccessForPath, fet
     report.editedAt = new Date().toISOString();
     writeRecord(record);
     return record;
+  });
+  handle('subtitle-save', ({ id, text }) => {
+    if (typeof text !== 'string' || !text.trim()) throw new Error('原字幕不能为空。');
+    if (text.length > 2 * 1024 * 1024) throw new Error('原字幕内容过长。');
+    const record = records().find(item => item.id === id);
+    if (!record?.originalSubtitle) throw new Error('该视频暂无原字幕。');
+    record.originalSubtitle = text;
+    writeRecord(record);
+    return text;
   });
   handle('annotation-save', ({ id, annotation }) => {
     const record = records().find(item => item.id === id);

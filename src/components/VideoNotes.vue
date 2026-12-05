@@ -9,7 +9,7 @@
           <video v-if="source && !record?.missing" :key="source" ref="player" :src="source" controls autoplay playsinline @timeupdate="playbackUpdate" @seeking="annotationsPanel?.resetPlayback()" @seeked="playbackUpdate" @play="videoStarted" @loadedmetadata="loaded" @error="mediaError" />
           <div v-else-if="record?.missing" class="missing video-missing">
             <strong>原视频未找到</strong>
-            <p>已有笔记和批注仍可查看，选择原文件即可恢复播放。</p>
+            <p>已有笔记、原字幕和批注仍可查看，选择原文件即可恢复播放。</p>
             <button class="relink-recovery" :disabled="busy" @click="relink">重新定位原视频</button>
           </div>
           </div>
@@ -62,15 +62,45 @@
         <div class="report-pane">
           <p v-if="loading" class="report-loading" role="status">正在加载视频笔记…</p>
           <nav v-if="record" class="workspace-tabs" aria-label="视频工作面板">
-            <button type="button" :aria-pressed="!showProject" @click="showProject = false">笔记</button>
-            <button type="button" :aria-pressed="showProject" @click="openProject">口播工作台</button>
+            <button type="button" :aria-pressed="activePanel === 'notes'" @click="openPanel('notes')">笔记</button>
+            <button type="button" :aria-pressed="activePanel === 'subtitles'" @click="openPanel('subtitles')">原字幕</button>
+            <button type="button" :aria-pressed="showProject" @click="openPanel('project')">口播工作台</button>
           </nav>
           <SpeakingProject v-if="record && projectOpened" v-show="showProject" ref="projectPanel"
             :key="record.id" :video-id="record.id" :report="report" :has-key="savedAISettings?.hasKey"
-            :subtitle-report-id="record.originalSubtitles?.at(-1)?.reportId"
+            :has-subtitle="!!originalSubtitle"
             @updated="emit('updated')" @open-recording="openRecording" @record-script="recordScript" />
+          <section v-if="record && activePanel === 'subtitles'" class="subtitle-panel" aria-label="原字幕">
+            <template v-if="originalSubtitle">
+              <div class="report-tools">
+                <div class="report-actions">
+                  <button v-if="subtitleDraft === null" type="button" @click="editSubtitle">编辑字幕</button>
+                  <template v-else>
+                    <button type="button" :disabled="savingSubtitle" @click="cancelSubtitleEdit">取消</button>
+                    <button type="submit" form="subtitle-editor" class="subtitle-save"
+                      :disabled="savingSubtitle || !subtitleDirty || !subtitleDraft.trim()">{{ savingSubtitle ? '正在保存…' : '覆盖保存' }}</button>
+                  </template>
+                </div>
+              </div>
+              <p v-if="subtitleError" class="subtitle-message error" role="alert">{{ subtitleError }}</p>
+              <p v-if="subtitleStatus" class="subtitle-message" role="status">{{ subtitleStatus }}</p>
+              <form v-if="subtitleDraft !== null" id="subtitle-editor" class="subtitle-editor" @submit.prevent="saveSubtitle">
+                <textarea ref="subtitleInput" v-model="subtitleDraft" aria-label="编辑原字幕" :readonly="savingSubtitle" />
+              </form>
+              <div v-else class="report-content subtitle-scroll" tabindex="0" aria-label="字幕正文">
+                <p class="prose subtitle-text">{{ originalSubtitle }}</p>
+              </div>
+            </template>
+            <div v-else class="report-empty">
+              <h2>暂无原字幕</h2>
+              <p v-if="busy || recovering">正在处理视频分析结果。</p>
+              <p v-else-if="record.missing">重新定位原视频后，可通过视频分析获取字幕。</p>
+              <p v-else-if="report">可在左侧重新分析视频，提取画面字幕或转写音轨。</p>
+              <p v-else>在左侧生成笔记时，千问也会提取画面字幕或转写音轨。</p>
+            </div>
+          </section>
           <template v-if="report">
-            <div v-show="!showProject" class="report-tools">
+            <div v-show="activePanel === 'notes'" class="report-tools">
               <label class="version-control"><span>版本</span><select aria-label="笔记版本" :value="version" :disabled="busy" @change="version = $event.target.value">
                 <option v-for="(item, index) in record.reports.filter(item => item.schemaVersion === 2)" :key="item.id" :value="item.id">{{ index + 1 }} · {{ new Date(item.createdAt).toLocaleString() }}{{ item.editedAt ? ' · 已编辑' : '' }}</option>
               </select></label>
@@ -91,7 +121,7 @@
                 <button @click="exportNotes">导出 Markdown</button>
               </div>
             </div>
-            <div v-show="!showProject" class="report-content">
+            <div v-show="activePanel === 'notes'" class="report-content">
               <p v-if="reading.error" class="reading-error" role="alert">{{ reading.error }}</p>
               <div class="report-intro">
                 <h2>{{ report.title }}</h2>
@@ -134,15 +164,16 @@
               </section>
             </div>
           </template>
-          <div v-else-if="!loading && !showProject" class="report-empty"><span class="empty-caption">视频笔记</span><h2>把表达整理成可回顾的内容</h2><p>在左侧生成笔记后，这里会呈现主题梳理、可复用素材，以及需要进一步厘清的内容。</p></div>
+          <div v-else-if="!loading && activePanel === 'notes'" class="report-empty"><span class="empty-caption">视频笔记</span><h2>把表达整理成可回顾的内容</h2><p>在左侧生成笔记后，这里会呈现主题梳理、可复用素材，以及需要进一步厘清的内容。</p></div>
         </div>
       </div>
     </section>
   </div>
 </template>
 <script setup>
-import { ref, computed, watch, onMounted, onBeforeUnmount } from 'vue';
+import { ref, computed, watch, nextTick, onMounted, onBeforeUnmount } from 'vue';
 import { readingChunks } from '../tts/text.mjs';
+import { subtitleText } from '../ai/subtitles.mjs';
 import { createReadingPlayer } from '../tts/playback.mjs';
 import VideoFrame from './VideoFrame.vue';
 import VideoAnnotations from './VideoAnnotations.vue';
@@ -162,7 +193,10 @@ const props = defineProps({ video: { type: Object, required: true }, startInProj
 const emit = defineEmits(['close', 'updated', 'open-recording', 'record-script']);
 const projectPanel = ref(null);
 const projectOpened = ref(props.startInProject);
-const showProject = ref(props.startInProject);
+const activePanel = ref(props.startInProject ? 'project' : 'notes');
+const showProject = computed(() => activePanel.value === 'project');
+const subtitleDraft = ref(null), subtitleInput = ref(null), savingSubtitle = ref(false);
+const subtitleError = ref(''), subtitleStatus = ref('');
 const record = ref(null), player = ref(null), duration = ref(0), version = ref(''), busy = ref(false), loading = ref(true), consent = ref(false), status = ref(''), error = ref('');
 const endpoint = computed(() => savedAISettings.value?.baseUrl || '未配置百炼 API 地址');
 const settingsError = ref('');
@@ -173,6 +207,8 @@ const previewPlan = computed(() => {
 const videoUrl = ref('');
 let mounted = true;
 const report = computed(() => record.value?.reports.find(item => item.id === version.value));
+const originalSubtitle = computed(() => subtitleText(record.value));
+const subtitleDirty = computed(() => subtitleDraft.value !== null && subtitleDraft.value !== originalSubtitle.value);
 const readingRate = ref(1);
 const reading = ref({ state: 'idle', topic: null, position: 0, total: 0, error: '' });
 const readingActive = computed(() => ['loading', 'playing', 'paused'].includes(reading.value.state));
@@ -204,13 +240,39 @@ function seek(ms) { if (player.value) { player.value.currentTime = ms / 1000; pl
 function canLeave() {
   if (busy.value || recovering.value) { error.value = '请等待当前分析任务结束。'; return false; }
   return (!annotationsPanel.value || annotationsPanel.value.canLeave())
-    && (!projectPanel.value || projectPanel.value.canLeave());
+    && (!projectPanel.value || projectPanel.value.canLeave())
+    && !savingSubtitle.value
+    && (!subtitleDirty.value || window.confirm('原字幕有未保存的修改，确定离开？'));
 }
 function close() { if (canLeave()) emit('close'); }
-function openProject() {
-  reader.stop();
-  projectOpened.value = true;
-  showProject.value = true;
+function openPanel(panel) {
+  if (panel !== 'notes') reader.stop();
+  if (panel === 'project') projectOpened.value = true;
+  activePanel.value = panel;
+}
+async function editSubtitle() {
+  subtitleStatus.value = '';
+  subtitleDraft.value = originalSubtitle.value;
+  await nextTick();
+  subtitleInput.value?.focus();
+}
+function cancelSubtitleEdit() {
+  subtitleDraft.value = null;
+  subtitleError.value = '';
+}
+async function saveSubtitle() {
+  if (savingSubtitle.value || !subtitleDirty.value || !subtitleDraft.value.trim()) return;
+  savingSubtitle.value = true;
+  subtitleError.value = '';
+  try {
+    record.value.originalSubtitle = await call('subtitle-save', { id: record.value.id, text: subtitleDraft.value });
+    subtitleDraft.value = null;
+    subtitleStatus.value = '原字幕已覆盖保存。';
+  } catch (e) {
+    subtitleError.value = e.message;
+  } finally {
+    savingSubtitle.value = false;
+  }
 }
 function openRecording(item) { if (canLeave()) emit('open-recording', item); }
 function recordScript(target) { if (canLeave()) emit('record-script', target); }
@@ -251,7 +313,7 @@ button.read-topic:hover:not(:disabled) { color: #24583f; background: #e8eeea; }
 .workspace { display: grid; grid-template-columns: minmax(280px, 44%) minmax(0, 1fr); flex: 1; min-height: 0; }.player-pane { padding: 12px 24px 24px; }.player-pane { display: flex; flex-direction: column; min-height: 0; min-width: 0; overflow: hidden; background: #f5f7fa; }.player-stage { flex: 0 0 auto; }.player-stage > video { display: block; width: 100%; max-height: 45vh; background: #111; border-radius: 8px; }.player-details { flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; }.player-pane p, small { color: #64748b; line-height: 1.7; font-size: 13px; }.consent { padding: 18px; margin-top: 24px; background: #fff; border: 1px solid #dce7e1; border-radius: 10px; }.consent label { display: block; margin: 16px 0; font-size: 14px; }
 button, select { padding: 8px 12px; border: 1px solid #d4dfda; border-radius: 6px; background: #edf5ef; color: #24583f; cursor: pointer; }button:disabled { opacity: .45; cursor: default; }.toolbar { display: flex; flex-wrap: wrap; gap: 8px; }select { max-width: 100%; }.prose { white-space: pre-wrap; line-height: 1.85; }h2 { font-size: 24px; }h3 { margin-top: 30px; }h4 { margin: 10px 0; }article { border-bottom: 1px solid #eef2f7; padding: 14px 0; }.timestamp { background: transparent; color: #25815a; border: 0; padding: 0; font-size: 13px; }.frame { display: block; padding: 0; border: 0; width: min(100%, 320px); }textarea { width: 100%; padding: 12px; line-height: 1.8; border: 1px solid #b9d2c4; border-radius: 6px; font: inherit; }.error { color: #b42318 !important; }.empty, .missing { padding: 32px 0; color: #64748b; line-height: 1.8; }.missing button { display: block; margin-top: 12px; }
 .report-pane { display: flex; flex-direction: column; min-width: 0; min-height: 0; overflow: hidden; border-left: 1px solid #edf0ee; background: #fff; }
-.workspace-tabs { flex-shrink: 0; display: flex; gap: 8px; padding: 8px 46px 8px 24px; border-bottom: 1px solid #edf0ee; }
+.workspace-tabs { flex-shrink: 0; display: flex; gap: 8px; padding: 8px 46px 8px 24px; border-bottom: 1px solid #edf0ee; flex-wrap: wrap; }
 .workspace-tabs button { padding: 5px 8px; background: transparent; border-color: transparent; font-size: 13px; }
 .workspace-tabs button[aria-pressed=true] { background: #edf5ef; border-color: #d4dfda; }
 .report-content { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; padding: 0 24px 24px; }
@@ -261,6 +323,14 @@ button, select { padding: 8px 12px; border: 1px solid #d4dfda; border-radius: 6p
 .report-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; margin-left: auto; }
 .report-actions button { padding: 5px 7px; border: 0; background: transparent; font-size: 12px; color: #64748b; }
 .report-actions button:hover:not(:disabled) { background: #f1f5f3; color: #24583f; }
+.subtitle-panel { display: flex; flex: 1; flex-direction: column; min-height: 0; min-width: 0; }
+.subtitle-scroll:focus-visible { outline: 2px solid #25815a; outline-offset: -2px; }
+.subtitle-message { margin: 8px 24px 0; color: #456454; font-size: 12px; }
+.subtitle-editor { display: flex; flex: 1; min-height: 0; padding: 12px 24px 24px; }
+.subtitle-editor textarea { min-height: 0; resize: none; color: #334155; font-size: 14px; line-height: 1.85; }
+.report-actions .subtitle-save { color: #fff; background: #24583f; }
+.report-actions .subtitle-save:hover:not(:disabled) { color: #fff; background: #1c4933; }
+.subtitle-text { margin: 18px 0 0; color: #334155; font-size: 14px; overflow-wrap: anywhere; }
 .report-intro { padding: 14px 0 16px; }
 .report-intro h2 { margin: 0 0 14px; font-size: 23px; font-weight: 600; line-height: 1.45; letter-spacing: -.4px; color: #243b30; overflow-wrap: anywhere; }
 .report-summary { margin: 0 0 16px; font-size: 14px; color: #475569; }
@@ -340,6 +410,9 @@ button.relink-button:hover:not(:disabled) { color: #24583f; background: #e8eeea;
   .workspace-project .player-pane { max-height: 29%; }
   .workspace-project .player-stage > video { max-height: 15vh; }
   .report-pane { flex: 1; border-left: 0; border-top: 1px solid #edf0ee; }
+  .workspace-tabs { padding-left: 16px; }
+  .subtitle-editor { padding: 12px 16px 16px; }
+  .subtitle-message { margin-inline: 16px; }
   .report-tools { padding-left: 16px; padding-right: 44px; }
   .report-content { padding: 0 16px 16px; }
 }

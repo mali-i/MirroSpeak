@@ -116,7 +116,7 @@
               <fieldset v-if="subtitleChoices.length" class="subtitle-choices" :disabled="!!busy">
                 <legend class="sr-only">选择本轮要附加原字幕的视频</legend>
                 <label v-for="item in subtitleChoices" :key="item.videoId" :title="item.name">
-                  <input v-model="selectedSubtitleIds" type="checkbox" :value="item.subtitleReportId" />
+                  <input v-model="selectedSubtitleIds" type="checkbox" :value="item.videoId" />
                   <span>{{ item.name }}</span>
                   <small>{{ item.videoId === videoId ? '当前视频' : date(item.recordedAt) }}</small>
                 </label>
@@ -159,7 +159,7 @@ import ChatReply from './ChatReply.vue';
 const props = defineProps({
   videoId: { type: String, required: true },
   report: Object,
-  subtitleReportId: String,
+  hasSubtitle: Boolean,
   hasKey: Boolean,
 });
 const emit = defineEmits(['updated', 'open-recording', 'record-script']);
@@ -193,10 +193,9 @@ const dirty = computed(() => draft.value !== (selectedScript.value?.text || ''))
 const comparisonChoices = computed(() => project.value?.recordings.filter(item => item.videoId !== props.videoId && item.reportId) || []);
 const comparison = computed(() => comparisonChoices.value.find(item => item.videoId === comparisonId.value));
 const subtitleChoices = computed(() => (project.value?.recordings || [])
-  .map(item => item.videoId === props.videoId ? { ...item, subtitleReportId: props.subtitleReportId } : item)
-  .filter(item => item.subtitleReportId));
+  .filter(item => item.videoId === props.videoId ? props.hasSubtitle : item.hasSubtitle));
 const selectedSubtitles = computed(() => subtitleChoices.value
-  .filter(item => selectedSubtitleIds.value.includes(item.subtitleReportId)));
+  .filter(item => selectedSubtitleIds.value.includes(item.videoId)));
 const hasContext = computed(() => !!(props.report || comparison.value || selectedScript.value || selectedSubtitles.value.length));
 const canSend = computed(() => !busy.value && props.hasKey && hasContext.value && !!question.value.trim());
 watch(transcript, (element, _, onCleanup) => {
@@ -306,7 +305,7 @@ async function ask() {
   await update('project-chat', {
     id: project.value.id, videoId: props.videoId, reportId: props.report?.id,
     comparisonVideoId: comparison.value?.videoId, comparisonReportId: comparison.value?.reportId,
-    subtitleRefs: selectedSubtitles.value.map(item => ({ videoId: item.videoId, reportId: item.subtitleReportId })),
+    subtitleVideoIds: selectedSubtitles.value.map(item => item.videoId),
     scriptVersionId: selectedScript.value?.id, question: pendingQuestion.value,
   }, value => {
     project.value = value;
