@@ -184,6 +184,8 @@ test('IPC lifecycle: private key, report versions, edits, relocation, and provid
     assert.deepEqual(reopened.data.reports, recovered.data.reports);
     assert.equal(reopened.data.originalSubtitle, savedSubtitle.data);
     assert.equal(reopened.data.originalSubtitles, undefined);
+    const otherVideo = (await invoke('open', { filePath: other })).data;
+    await testVideoChat(invoke, reopened.data, otherVideo.id);
     await testSpeakingProject({ invoke, ai, original, recovered: reopened, relocated, other, galleryProjectIndex });
     assert.equal((await invoke('annotation-delete', { id: original.id, annotationId: annotation.id })).data.length, 0);
     await fs.writeFile(relocated, 'changed');
@@ -193,6 +195,41 @@ test('IPC lifecycle: private key, report versions, edits, relocation, and provid
     assert.equal((await invoke('analyze', { filePath: relocated, duration: 0 })).success, false);
   } finally { globalThis.fetch = oldFetch; delete globalThis.__aiTest; await fs.rm(dir, { recursive: true, force: true }); }
 });
+
+async function testVideoChat(invoke, video, otherId) {
+  const request = { videoId: video.id };
+  const other = { videoId: otherId };
+  const analysisFetch = globalThis.fetch;
+  const requests = [];
+  globalThis.fetch = async (_url, { body }) => {
+    requests.push(JSON.parse(body));
+    return sse({ choices: [{ index: 0, finish_reason: 'stop', delta: { content: '视频要点。' } }] });
+  };
+  try {
+    assert.deepEqual((await invoke('video-chat-open', request)).data, { turns: [], recordings: [] });
+    assert.equal((await invoke('video-chat', { ...other, question: '视频讲了什么？' })).success, false);
+    assert.equal((await invoke('video-chat', { ...other, question: '引用原话', subtitleVideoIds: [video.id] })).success, false);
+    assert.equal(requests.length, 0);
+
+    const reportId = video.reports.at(-1).id;
+    const first = await invoke('video-chat', { ...request, reportId, question: '视频讲了什么？' });
+    assert.equal(first.success, true, first.error);
+    assert.deepEqual(first.data[0].sources.reports.map(item => item.reportId), [reportId]);
+    assert.deepEqual(JSON.parse(requests[0].messages.at(-1).content).context.currentVideo, { videoId: video.id, name: video.name });
+    assert.doesNotMatch(JSON.stringify(requests[0]), /data:;base64|video_url/);
+
+    const followUp = await invoke('video-chat', { ...request, subtitleVideoIds: [video.id], question: '引用原话' });
+    assert.equal(followUp.success, true, followUp.error);
+    assert.equal(requests[1].messages[2].content, first.data[0].answer);
+    assert.equal(JSON.parse(requests[1].messages.at(-1).content).context.subtitles[0].text, video.originalSubtitle);
+
+    assert.deepEqual((await invoke('video-chat-open', request)).data.turns, followUp.data);
+    assert.deepEqual((await invoke('video-chat-open', other)).data.turns, []);
+    assert.equal((await invoke('project-open', request)).data.project, null);
+  } finally {
+    globalThis.fetch = analysisFetch;
+  }
+}
 
 async function testSpeakingProject({ invoke, ai, original, recovered, relocated, other, galleryProjectIndex }) {
   const creation = await invoke('project-create', { videoId: original.id, title: '试讲练习' });
@@ -272,6 +309,8 @@ async function testSpeakingProject({ invoke, ai, original, recovered, relocated,
     globalThis.fetch = async () => sse({ choices: [{ index: 0, finish_reason: 'length', delta: { content: '未完成' } }] });
     assert.equal((await invoke('project-chat', { ...request, question: '再改一次' })).success, false);
     assert.equal((await invoke('project-open', { videoId: retake.videoId })).data.project.turns.length, 3);
+    assert.equal((await invoke('video-chat-open', { videoId: original.id })).data.turns.length, 2);
+    assert.equal((await invoke('video-chat-open', { videoId: retake.videoId })).data.turns.length, 0);
     assert.equal((await invoke('project-remove', { id, videoId: retake.videoId })).success, true);
     assert.equal((await invoke('project-open', { videoId: retake.videoId })).data.project, null);
     assert.equal(await fs.readFile(other, 'utf8'), 'other');

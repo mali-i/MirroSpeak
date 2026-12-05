@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { markdown } from './core.mjs';
+import { chatTurn, reportMaterial, sourceReferences, subtitleMaterial } from './recording-chat.mjs';
 
 function requiredText(value, limit, label) {
   if (typeof value !== 'string' || !value.trim() || value.trim().length > limit) {
@@ -96,17 +96,12 @@ export function speakingProjects(database, videos) {
       const reports = refs.flatMap(ref => {
         if (!project.recordings.some(item => item.videoId === ref.videoId)) throw new Error('引用的视频不在这条口播中。');
         if (!ref.reportId) return [];
-        const record = video(ref.videoId);
-        const report = record?.reports.find(item => item.id === ref.reportId && item.schemaVersion === 2);
-        if (!report) throw new Error('找不到被引用的分析版本。');
-        return [{ ...ref, name: record.name, title: report.title, text: markdown(report).slice(0, 24000) }];
+        return [reportMaterial(video(ref.videoId), ref.reportId)];
       });
       if (!Array.isArray(subtitleVideoIds) || new Set(subtitleVideoIds).size !== subtitleVideoIds.length) throw new Error('选择的原字幕无效。');
       const subtitles = subtitleVideoIds.map(videoId => {
         if (!project.recordings.some(item => item.videoId === videoId)) throw new Error('引用的视频不在这条口播中。');
-        const record = video(videoId);
-        if (!record?.originalSubtitle) throw new Error('选中的视频暂无原字幕。');
-        return { videoId, name: record.name, text: record.originalSubtitle };
+        return subtitleMaterial(video(videoId));
       });
       const version = scriptVersionId ? script(project, scriptVersionId) : null;
       if (!reports.length && !subtitles.length && !version) throw new Error('请先分析一段录制，或选择原字幕或脚本版本。');
@@ -115,17 +110,15 @@ export function speakingProjects(database, videos) {
         context: { title: project.title, reports, ...(subtitles.length && { subtitles }), script: version?.text },
         history: project.turns.slice(-8),
         sources: {
-          reports: reports.map(({ text, ...ref }) => ref),
-          ...(subtitles.length && { subtitles: subtitles.map(({ text, ...ref }) => ref) }),
+          reports: sourceReferences(reports),
+          ...(subtitles.length && { subtitles: sourceReferences(subtitles) }),
           scriptVersionId: version?.id,
         },
       };
     },
     saveTurn(id, input, answer) {
       const project = get(id);
-      project.turns.push({
-        id: randomUUID(), question: input.question, answer, sources: input.sources,
-      });
+      project.turns.push(chatTurn(input, answer));
       return save(project);
     },
   };

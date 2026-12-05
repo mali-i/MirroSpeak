@@ -2,7 +2,7 @@
   <div class="notes-overlay" @click.self="close">
     <section class="notes-dialog" aria-label="视频与个人笔记" role="dialog" aria-modal="true">
       <button class="close-button" aria-label="关闭" title="关闭" @click="close">×</button>
-      <div class="workspace" :class="{ 'workspace-project': showProject }">
+      <div class="workspace" :class="{ 'workspace-conversation': showProject || showChat }">
         <div class="player-pane">
           <div class="player-stage">
           <div class="video-title" :title="record?.name || video.name">{{ record?.name || video.name || '个人笔记' }}</div>
@@ -22,7 +22,7 @@
             </button>
             </template>
           </VideoAnnotations>
-          <section class="ai-compose" aria-label="AI 视频笔记">
+          <section ref="analysisSetup" class="ai-compose" aria-label="AI 视频笔记" tabindex="-1">
             <div class="ai-compose-heading">
               <div class="ai-title-group"><strong>AI 视频笔记</strong><span v-if="previewPlan" class="model-name">{{ previewPlan.model }}</span></div>
               <span class="ai-output-hint">内容梳理 · 素材提炼</span>
@@ -46,7 +46,7 @@
             </details>
             </details>
             <div class="ai-compose-footer">
-              <label class="analysis-consent"><input v-model="consent" type="checkbox" :disabled="busy" /><span>同意发送视频及音轨至百炼分析，可能产生费用</span></label>
+              <label class="analysis-consent"><input ref="analysisConsent" v-model="consent" type="checkbox" :disabled="busy" /><span>同意发送视频及音轨至百炼分析，可能产生费用</span></label>
               <div class="analysis-actions">
                 <button v-if="busy" class="cancel-analysis" :disabled="cancelRequested" @click="cancel">{{ cancelRequested ? '正在取消…' : '取消' }}</button>
                 <button class="generate-notes" :disabled="busy || loading || !previewPlan || !savedAISettings?.hasKey || !consent || !duration || record?.missing" @click="analyze">{{ busy ? '分析中…' : report ? '重新生成' : '生成笔记' }}</button>
@@ -64,10 +64,16 @@
           <nav v-if="record" class="workspace-tabs" aria-label="视频工作面板">
             <button type="button" :aria-pressed="activePanel === 'notes'" @click="openPanel('notes')">笔记</button>
             <button type="button" :aria-pressed="activePanel === 'subtitles'" @click="openPanel('subtitles')">原字幕</button>
-            <button type="button" :aria-pressed="showProject" @click="openPanel('project')">口播工作台</button>
+            <button type="button" :aria-pressed="showChat" @click="openPanel('chat')">问 AI</button>
+            <button type="button" :aria-pressed="showProject" @click="openPanel('project')">口播</button>
           </nav>
+          <RecordingChat v-if="record && chatOpened" v-show="showChat" ref="chatPanel"
+            :key="record.id" :active="showChat" :video-id="record.id" :video-name="record.name"
+            :report="report" :report-version="reportVersion" :has-subtitle="!!originalSubtitle"
+            :has-key="savedAISettings?.hasKey" :can-prepare="!record.missing"
+            @prepare="showAnalysisSetup" @use-script="useAsScript" />
           <SpeakingProject v-if="record && projectOpened" v-show="showProject" ref="projectPanel"
-            :key="record.id" :video-id="record.id" :report="report" :has-key="savedAISettings?.hasKey"
+            :key="record.id" :active="showProject" :video-id="record.id" :report="report" :has-key="savedAISettings?.hasKey"
             :has-subtitle="!!originalSubtitle"
             @updated="emit('updated')" @open-recording="openRecording" @record-script="recordScript" />
           <section v-if="record && activePanel === 'subtitles'" class="subtitle-panel" aria-label="原字幕">
@@ -178,6 +184,7 @@ import { createReadingPlayer } from '../tts/playback.mjs';
 import VideoFrame from './VideoFrame.vue';
 import VideoAnnotations from './VideoAnnotations.vue';
 import SpeakingProject from './SpeakingProject.vue';
+import RecordingChat from './RecordingChat.vue';
 const currentTime = ref(0), annotationsPanel = ref(null);
 function playbackUpdate(event) {
   const video = event.target;
@@ -191,10 +198,13 @@ import { applyProgress, createAnalysisPlan } from '../ai/progress.mjs';
 const task = ref(null), cancelRequested = ref(false), recoverable = ref(false), recovering = ref(false);
 const props = defineProps({ video: { type: Object, required: true }, startInProject: Boolean });
 const emit = defineEmits(['close', 'updated', 'open-recording', 'record-script']);
-const projectPanel = ref(null);
+const projectPanel = ref(null), chatPanel = ref(null);
+const chatOpened = ref(false);
+const analysisSetup = ref(null), analysisConsent = ref(null);
 const projectOpened = ref(props.startInProject);
 const activePanel = ref(props.startInProject ? 'project' : 'notes');
 const showProject = computed(() => activePanel.value === 'project');
+const showChat = computed(() => activePanel.value === 'chat');
 const subtitleDraft = ref(null), subtitleInput = ref(null), savingSubtitle = ref(false);
 const subtitleError = ref(''), subtitleStatus = ref('');
 const record = ref(null), player = ref(null), duration = ref(0), version = ref(''), busy = ref(false), loading = ref(true), consent = ref(false), status = ref(''), error = ref('');
@@ -207,6 +217,10 @@ const previewPlan = computed(() => {
 const videoUrl = ref('');
 let mounted = true;
 const report = computed(() => record.value?.reports.find(item => item.id === version.value));
+const reportVersion = computed(() => {
+  if (!report.value) return 0;
+  return record.value.reports.filter(item => item.schemaVersion === 2).findIndex(item => item.id === report.value.id) + 1;
+});
 const originalSubtitle = computed(() => subtitleText(record.value));
 const subtitleDirty = computed(() => subtitleDraft.value !== null && subtitleDraft.value !== originalSubtitle.value);
 const readingRate = ref(1);
@@ -240,6 +254,7 @@ function seek(ms) { if (player.value) { player.value.currentTime = ms / 1000; pl
 function canLeave() {
   if (busy.value || recovering.value) { error.value = '请等待当前分析任务结束。'; return false; }
   return (!annotationsPanel.value || annotationsPanel.value.canLeave())
+    && (!chatPanel.value || chatPanel.value.canLeave())
     && (!projectPanel.value || projectPanel.value.canLeave())
     && !savingSubtitle.value
     && (!subtitleDirty.value || window.confirm('原字幕有未保存的修改，确定离开？'));
@@ -248,7 +263,18 @@ function close() { if (canLeave()) emit('close'); }
 function openPanel(panel) {
   if (panel !== 'notes') reader.stop();
   if (panel === 'project') projectOpened.value = true;
+  if (panel === 'chat') chatOpened.value = true;
   activePanel.value = panel;
+}
+function showAnalysisSetup() {
+  analysisSetup.value?.scrollIntoView({ block: 'nearest' });
+  const focusTarget = analysisConsent.value?.disabled ? analysisSetup.value : analysisConsent.value;
+  focusTarget?.focus({ preventScroll: true });
+}
+async function useAsScript(answer) {
+  projectOpened.value = true;
+  await nextTick();
+  if (projectPanel.value?.useAsScript(answer)) openPanel('project');
 }
 async function editSubtitle() {
   subtitleStatus.value = '';
@@ -407,8 +433,8 @@ button.relink-button:hover:not(:disabled) { color: #24583f; background: #e8eeea;
   .workspace { display: flex; flex-direction: column; overflow: hidden; }
   .player-pane { flex: 0 1 auto; max-height: 45%; padding: 12px 16px 16px; }
   .player-stage > video { max-height: 26vh; }
-  .workspace-project .player-pane { max-height: 29%; }
-  .workspace-project .player-stage > video { max-height: 15vh; }
+  .workspace-conversation .player-pane { max-height: 29%; }
+  .workspace-conversation .player-stage > video { max-height: 15vh; }
   .report-pane { flex: 1; border-left: 0; border-top: 1px solid #edf0ee; }
   .workspace-tabs { padding-left: 16px; }
   .subtitle-editor { padding: 12px 16px 16px; }

@@ -13,6 +13,7 @@ import { fingerprint, identify, markdown } from './core.mjs';
 import { parseReportResponse } from './report-response.mjs';
 import { subtitleText } from './subtitles.mjs';
 import { analyze, askAboutRecording, checkConnection, setRequestTransport } from './qwen.mjs';
+import { videoChats } from './recording-chat.mjs';
 import { speakingProjects } from './speaking-projects.mjs';
 import { DEFAULT_BASE_URL, DEFAULT_MODEL, normalizeBaseUrl } from './endpoint.mjs';
 
@@ -34,6 +35,7 @@ function records() {
 }
 const analysisPromptVersion = 5;
 const projects = speakingProjects(database, records);
+const conversations = videoChats(database, records, projects);
 export const galleryProjectIndex = projects.galleryIndex;
 const writeRecord = record => database.set('videos', [...records().filter(item => item.id !== record.id), record]);
 function saveAnalysis(record, { originalSubtitle, ...report }) {
@@ -75,7 +77,7 @@ export function movedVideo(sourcePath, targetPath) {
 }
 let active = null;
 const speechTasks = new Map();
-const projectChats = new Map();
+const chatTasks = new Map();
 
 export function registerAI({ withDirectoryAccess, getDirectoryAccessForPath, fetch: fetchImpl }) {
   migrateSubtitles();
@@ -107,31 +109,38 @@ export function registerAI({ withDirectoryAccess, getDirectoryAccessForPath, fet
   handle('project-attach', ({ id, videoId }) => projects.attach(projects.get(id), videoId));
   handle('project-remove', ({ id, videoId }) => projects.remove(id, videoId));
   handle('project-script', ({ id, text }) => projects.saveScript(id, text));
-  handle('project-chat-cancel', ({ id }, event) => {
-    const task = projectChats.get(id);
+  handle('video-chat-open', ({ videoId }) => conversations.open(videoId));
+  function cancelChat(taskId, event) {
+    const task = chatTasks.get(taskId);
     if (task?.sender === event.sender) task.controller.abort();
-  });
-  handle('project-chat', async (input, event) => {
-    if (projectChats.has(input.id)) throw new Error('这条口播正在生成回复。');
-    const data = projects.chatContext(input);
+  }
+  async function runChat(taskId, event, getContext, saveTurn) {
+    if (chatTasks.has(taskId)) throw new Error('此会话正在生成回复。');
+    const data = getContext();
     const apiKey = key();
     const controller = new AbortController();
     const destroyed = () => controller.abort();
     const timer = setTimeout(() => controller.abort(new DOMException('对话超时', 'TimeoutError')), 120000);
-    projectChats.set(input.id, { controller, sender: event.sender });
+    chatTasks.set(taskId, { controller, sender: event.sender });
     event.sender.once?.('destroyed', destroyed);
     try {
       const answer = await askAboutRecording({
         ...data, apiKey, baseUrl: configuredBaseUrl(), model: publicSettings().model, signal: controller.signal,
       });
       controller.signal.throwIfAborted();
-      return projects.saveTurn(input.id, data, answer);
+      return saveTurn(data, answer);
     } finally {
       clearTimeout(timer);
       event.sender.removeListener?.('destroyed', destroyed);
-      projectChats.delete(input.id);
+      chatTasks.delete(taskId);
     }
-  });
+  }
+  handle('project-chat-cancel', ({ id }, event) => cancelChat(`project:${id}`, event));
+  handle('project-chat', (input, event) => runChat(`project:${input.id}`, event,
+    () => projects.chatContext(input), (data, answer) => projects.saveTurn(input.id, data, answer)));
+  handle('video-chat-cancel', ({ videoId }, event) => cancelChat(`video:${videoId}`, event));
+  handle('video-chat', (input, event) => runChat(`video:${input.videoId}`, event,
+    () => conversations.context(input), (data, answer) => conversations.saveTurn(input.videoId, data, answer)));
   handle('tts-cancel', ({ requestId }, event) => {
     const task = speechTasks.get(event.sender);
     if (task?.requestId === requestId) task.controller.abort();
@@ -161,7 +170,7 @@ export function registerAI({ withDirectoryAccess, getDirectoryAccessForPath, fet
   });
   handle('settings', () => publicSettings());
   handle('configure', ({ apiKey, model, baseUrl = DEFAULT_BASE_URL }) => {
-    if (active || speechTasks.size || projectChats.size) throw new Error('请等待当前任务结束后再修改配置。');
+    if (active || speechTasks.size || chatTasks.size) throw new Error('请等待当前任务结束后再修改配置。');
     getModelProfile(model);
     if (apiKey !== undefined && typeof apiKey !== 'string') throw new Error('API Key 格式无效。');
     apiKey = apiKey?.trim();
@@ -179,7 +188,7 @@ export function registerAI({ withDirectoryAccess, getDirectoryAccessForPath, fet
     return publicSettings();
   });
   handle('forget-key', () => {
-    if (active || speechTasks.size || projectChats.size) throw new Error('请等待当前任务结束。');
+    if (active || speechTasks.size || chatTasks.size) throw new Error('请等待当前任务结束。');
     database.delete('encryptedKey');
   });
   handle('test', async () => {
