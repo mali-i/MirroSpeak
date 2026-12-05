@@ -65,10 +65,11 @@
                   <div class="reply-actions">
                     <button type="button" class="quiet" @click="copyReply(turn)">{{ copiedTurn === turn.id ? '已复制' : '复制回复' }}</button>
                     <button type="button" class="quiet" :disabled="!!busy" @click="draftFrom(turn.answer)">用作脚本</button>
-                    <details v-if="turn.sources.reports.length || turn.sources.scriptVersionId" class="reply-sources">
+                    <details v-if="turn.sources.reports.length || turn.sources.subtitles?.length || turn.sources.scriptVersionId" class="reply-sources">
                       <summary>本轮引用</summary>
                       <ul>
                         <li v-for="source in turn.sources.reports" :key="source.reportId">{{ source.name }} · {{ source.title }}</li>
+                        <li v-for="source in turn.sources.subtitles" :key="source.videoId">原字幕 · {{ source.name }}</li>
                         <li v-if="turn.sources.scriptVersionId">脚本 {{ versionName(turn.sources.scriptVersionId) }}</li>
                       </ul>
                     </details>
@@ -110,10 +111,22 @@
                 <span aria-hidden="true">↑</span>
               </button>
             </div>
+            <details ref="subtitlePicker" class="subtitle-picker">
+              <summary>附加原字幕<span v-if="selectedSubtitles.length"> · 已选 {{ selectedSubtitles.length }} 段</span></summary>
+              <fieldset v-if="subtitleChoices.length" class="subtitle-choices" :disabled="!!busy">
+                <legend class="sr-only">选择本轮要附加原字幕的视频</legend>
+                <label v-for="item in subtitleChoices" :key="item.videoId" :title="item.name">
+                  <input v-model="selectedSubtitleIds" type="checkbox" :value="item.subtitleReportId" />
+                  <span>{{ item.name }}</span>
+                  <small>{{ item.videoId === videoId ? '当前视频' : date(item.recordedAt) }}</small>
+                </label>
+              </fieldset>
+              <p v-else>暂无可附加的原字幕，可重新分析视频以获取。</p>
+            </details>
           </form>
           <div class="composer-note">
             <span v-if="!hasKey">请先在设置中配置百炼。</span>
-            <span v-else-if="!hasContext">先生成视频笔记，或选一份脚本作为上下文。</span>
+            <span v-else-if="!hasContext">先生成视频笔记，或选择原字幕或脚本。</span>
             <template v-else><span>发送文本到百炼，可能产生费用</span><span class="shortcut">Enter 发送 · Shift + Enter 换行</span></template>
           </div>
         </div>
@@ -146,6 +159,7 @@ import ChatReply from './ChatReply.vue';
 const props = defineProps({
   videoId: { type: String, required: true },
   report: Object,
+  subtitleReportId: String,
   hasKey: Boolean,
 });
 const emit = defineEmits(['updated', 'open-recording', 'record-script']);
@@ -159,6 +173,8 @@ const joinId = ref('');
 const view = ref('chat');
 const question = ref('');
 const comparisonId = ref('');
+const subtitlePicker = ref(null);
+const selectedSubtitleIds = ref([]);
 const versionId = ref('');
 const draft = ref('');
 const recordingsMenu = ref(null);
@@ -176,7 +192,12 @@ const selectedScript = computed(() => project.value?.scripts.find(item => item.i
 const dirty = computed(() => draft.value !== (selectedScript.value?.text || ''));
 const comparisonChoices = computed(() => project.value?.recordings.filter(item => item.videoId !== props.videoId && item.reportId) || []);
 const comparison = computed(() => comparisonChoices.value.find(item => item.videoId === comparisonId.value));
-const hasContext = computed(() => !!(props.report || comparison.value || selectedScript.value));
+const subtitleChoices = computed(() => (project.value?.recordings || [])
+  .map(item => item.videoId === props.videoId ? { ...item, subtitleReportId: props.subtitleReportId } : item)
+  .filter(item => item.subtitleReportId));
+const selectedSubtitles = computed(() => subtitleChoices.value
+  .filter(item => selectedSubtitleIds.value.includes(item.subtitleReportId)));
+const hasContext = computed(() => !!(props.report || comparison.value || selectedScript.value || selectedSubtitles.value.length));
 const canSend = computed(() => !busy.value && props.hasKey && hasContext.value && !!question.value.trim());
 watch(transcript, (element, _, onCleanup) => {
   if (!element) return;
@@ -234,6 +255,7 @@ function remove() {
   return update('project-remove', { id: project.value.id, videoId: props.videoId }, async () => {
     project.value = null;
     comparisonId.value = '';
+    selectedSubtitleIds.value = [];
     joinId.value = '';
     question.value = '';
     showLatest.value = false;
@@ -284,9 +306,12 @@ async function ask() {
   await update('project-chat', {
     id: project.value.id, videoId: props.videoId, reportId: props.report?.id,
     comparisonVideoId: comparison.value?.videoId, comparisonReportId: comparison.value?.reportId,
+    subtitleRefs: selectedSubtitles.value.map(item => ({ videoId: item.videoId, reportId: item.subtitleReportId })),
     scriptVersionId: selectedScript.value?.id, question: pendingQuestion.value,
   }, value => {
     project.value = value;
+    selectedSubtitleIds.value = [];
+    if (subtitlePicker.value) subtitlePicker.value.open = false;
     completed = true;
   });
   pendingQuestion.value = '';
@@ -556,6 +581,23 @@ defineExpose({ canLeave });
 .context-chip { max-width: min(100%, 205px); }
 .comparison-picker { min-width: 0; max-width: min(100%, 170px); }
 .comparison-picker select { cursor: pointer; }
+.subtitle-picker { margin-top: 4px; color: var(--chat-muted); font-size: 12px; }
+.subtitle-picker summary { width: fit-content; padding: 3px 7px; cursor: pointer; }
+.subtitle-picker summary span { color: var(--chat-accent); }
+.subtitle-picker p { margin: 4px 7px; }
+.subtitle-choices {
+  max-height: 120px;
+  min-width: 0;
+  overflow-y: auto;
+  margin: 3px 0 0;
+  padding: 3px 7px;
+  border: 1px solid var(--chat-line);
+  border-radius: 7px;
+}
+.subtitle-choices label { display: flex; align-items: center; gap: 7px; padding: 3px 0; }
+.subtitle-choices label span { min-width: 0; overflow-wrap: anywhere; }
+.subtitle-choices small { margin-left: auto; flex-shrink: 0; }
+.subtitle-choices input { flex-shrink: 0; accent-color: var(--chat-accent); }
 .speaking-project .send-button {
   display: grid;
   flex: 0 0 32px;

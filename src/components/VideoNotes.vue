@@ -66,7 +66,8 @@
             <button type="button" :aria-pressed="showProject" @click="openProject">口播工作台</button>
           </nav>
           <SpeakingProject v-if="record && projectOpened" v-show="showProject" ref="projectPanel"
-            :video-id="record.id" :report="report" :has-key="savedAISettings?.hasKey"
+            :key="record.id" :video-id="record.id" :report="report" :has-key="savedAISettings?.hasKey"
+            :subtitle-report-id="record.originalSubtitles?.at(-1)?.reportId"
             @updated="emit('updated')" @open-recording="openRecording" @record-script="recordScript" />
           <template v-if="report">
             <div v-show="!showProject" class="report-tools">

@@ -33,7 +33,11 @@ export function speakingProjects(database, videos) {
       recordings: project.recordings.map(item => {
         const record = byId.get(item.videoId);
         const report = record?.reports.filter(report => report.schemaVersion === 2).at(-1);
-        return { ...item, name: record?.name || '视频', ...(report && { reportId: report.id, reportTitle: report.title }) };
+        return {
+          ...item, name: record?.name || '视频',
+          ...(report && { reportId: report.id, reportTitle: report.title }),
+          subtitleReportId: record?.originalSubtitles?.at(-1)?.reportId,
+        };
       }),
     };
   };
@@ -83,7 +87,7 @@ export function speakingProjects(database, videos) {
       project.scripts.push({ id: randomUUID(), text, createdAt: new Date().toISOString() });
       return save(project);
     },
-    chatContext({ id, videoId, reportId, comparisonVideoId, comparisonReportId, scriptVersionId, question }) {
+    chatContext({ id, videoId, reportId, comparisonVideoId, comparisonReportId, subtitleRefs = [], scriptVersionId, question }) {
       const project = get(id);
       const refs = [{ videoId, reportId }];
       if (comparisonVideoId && comparisonVideoId !== videoId) {
@@ -97,14 +101,26 @@ export function speakingProjects(database, videos) {
         if (!report) throw new Error('找不到被引用的分析版本。');
         return [{ ...ref, name: record.name, title: report.title, text: markdown(report).slice(0, 24000) }];
       });
+      if (!Array.isArray(subtitleRefs) || subtitleRefs.length > project.recordings.length) throw new Error('选择的原字幕无效。');
+      const selectedVideos = new Set();
+      const subtitles = subtitleRefs.map(ref => {
+        if (!ref || typeof ref.reportId !== 'string' || selectedVideos.has(ref.videoId)) throw new Error('选择的原字幕无效。');
+        if (!project.recordings.some(item => item.videoId === ref.videoId)) throw new Error('引用的视频不在这条口播中。');
+        const record = video(ref.videoId);
+        const subtitle = record?.originalSubtitles?.find(item => item.reportId === ref.reportId);
+        if (!subtitle) throw new Error('找不到选中视频的原字幕，请重新选择。');
+        selectedVideos.add(ref.videoId);
+        return { videoId: ref.videoId, reportId: subtitle.reportId, name: record.name, text: subtitle.text };
+      });
       const version = scriptVersionId ? script(project, scriptVersionId) : null;
-      if (!reports.length && !version) throw new Error('请先分析一段录制，或选择一个脚本版本。');
+      if (!reports.length && !subtitles.length && !version) throw new Error('请先分析一段录制，或选择原字幕或脚本版本。');
       return {
         question: requiredText(question, 4000, '问题'),
-        context: { title: project.title, reports, script: version?.text },
+        context: { title: project.title, reports, ...(subtitles.length && { subtitles }), script: version?.text },
         history: project.turns.slice(-8),
         sources: {
           reports: reports.map(({ text, ...ref }) => ref),
+          ...(subtitles.length && { subtitles: subtitles.map(({ text, ...ref }) => ref) }),
           scriptVersionId: version?.id,
         },
       };

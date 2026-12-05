@@ -39,7 +39,7 @@ export function parseReportText(text) {
   return objects[0];
 }
 
-export function parseReportResponse(response, duration) {
+export function parseReportResponse(response, duration, { requireSubtitle = false } = {}) {
   if (response?.error) throw invalid('服务商返回错误对象，未生成报告。', false);
   const choice = response?.choices?.[0];
   if (!choice) throw invalid('服务商响应缺少文本候选结果，请检查 Qwen-Omni 接口配置。', false);
@@ -51,6 +51,12 @@ export function parseReportResponse(response, duration) {
   if (raw && typeof raw === 'object' && raw.schemaVersion !== 2) {
     throw invalid('模型返回了旧格式或缺少新版格式标识（schemaVersion: 2）。当前响应无法转换为新版主题笔记；请完全退出并重新启动应用后重新分析。仅重新解析已有响应无法解决。', false);
   }
-  try { return validateReport(raw, duration); }
-  catch (error) { throw invalid(`报告已解析，但内容校验失败：${error.message}`); }
+  try {
+    const report = validateReport(raw, duration);
+    if (requireSubtitle || Object.hasOwn(raw, 'originalSubtitle')) {
+      if (typeof raw.originalSubtitle !== 'string') throw new Error('原字幕字段必须是字符串。');
+      report.originalSubtitle = raw.originalSubtitle;
+    }
+    return report;
+  } catch (error) { throw invalid(`报告已解析，但内容校验失败：${error.message}`); }
 }

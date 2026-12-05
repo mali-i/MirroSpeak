@@ -6,7 +6,7 @@ import path from 'node:path';
 import { analyze, checkConnection, request } from '../src/ai/qwen.mjs';
 const baseUrl = 'https://workspace.cn-beijing.maas.aliyuncs.com/compatible-mode/v1';
 const segment = { title: '内容', text: '我还不确定。', takeaway: '核心意思', type: '观点', sources: [{ startSeconds: 0, endSeconds: 5 }] };
-const report = { title: '笔记', summary: '摘要', schemaVersion: 2, uncertainties: [], materials: [], notes: [segment] };
+const report = { title: '笔记', summary: '摘要', schemaVersion: 2, originalSubtitle: '我、我暂时还没定。\n再看看。', uncertainties: [], materials: [], notes: [segment] };
 function reply(text = JSON.stringify(report), finish = 'stop') {
   return new Response(`data: ${JSON.stringify({ choices: [{ index: 0, delta: { content: text }, finish_reason: finish }] })}\n\ndata: ${JSON.stringify({ choices: [], usage: { total_tokens: 100 } })}\n\ndata: [DONE]\n\n`, { headers: { 'Content-Type': 'text/event-stream' } });
 }
@@ -26,12 +26,15 @@ test('Qwen SDK submits complete local video with text output and retains usage',
     assert.equal(body.stream_options.include_usage, true);
     assert.equal(body.response_format.type, 'json_object');
     assert.equal(Buffer.from(body.messages.find(message => message.role === 'user').content[0].video_url.url.split(',')[1], 'base64').toString(), 'video-and-audio');
-    assert.match(body.messages.find(message => message.role === 'user').content[1].text, /综合画面和声音/);
+    const prompt = body.messages.find(message => message.role === 'user').content[1].text;
+    assert.match(prompt, /综合画面和声音/);
+    assert.match(prompt, /originalSubtitle.*按音轨逐字转写/);
     return reply();
   };
   try {
     const result = await analyze({ apiKey: 'test-key', baseUrl, filePath, duration: 10 });
     assert.equal(result.title, '笔记'); assert.equal(result.usage.total_tokens, 100);
+    assert.equal(result.originalSubtitle, report.originalSubtitle);
     assert.equal(result.speechSource, 'video-audio');
     assert.equal(result.inputMode, 'inline'); assert.equal(result.compressed, false);
     assert.equal(calls, 1);

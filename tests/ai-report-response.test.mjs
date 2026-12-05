@@ -31,3 +31,13 @@ test('legacy model output is explicitly rejected as non-reparseable', () => {
   const old = { title: '旧笔记', summary: '概览', chapters: [], notes: [{ title: '话题', text: '内容', startSeconds: 0, endSeconds: 5 }], materials: [] };
   assert.throws(() => parseReportResponse(envelope(JSON.stringify(old)), 10), error => error.code === 'REPORT_RESPONSE_INVALID' && error.recoverable === false && /旧格式/.test(error.message));
 });
+
+test('original subtitles keep their exact formatting and can be empty for silent videos', () => {
+  const parse = (value, requireSubtitle = true) => parseReportResponse(envelope(JSON.stringify(value)), 10, { requireSubtitle });
+  const originalSubtitle = '我、我还要再想想。\n  可能明天再答复。';
+  assert.equal(parse({ ...report, originalSubtitle }).originalSubtitle, originalSubtitle);
+  assert.equal(parse({ ...report, originalSubtitle: '' }).originalSubtitle, '');
+  assert.equal(parse(report, false).originalSubtitle, undefined);
+  assert.throws(() => parse(report), /原字幕字段/);
+  assert.throws(() => parse({ ...report, originalSubtitle: ['转写'] }), /原字幕字段/);
+});

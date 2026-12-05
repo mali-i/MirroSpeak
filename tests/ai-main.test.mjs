@@ -72,7 +72,7 @@ test('IPC lifecycle: private key, report versions, edits, relocation, and provid
     globalThis.fetch = async (url, options) => {
       globalThis.__aiTest.urls.push(url);
       if (options.method !== 'POST') return Response.json({ data: [{ id: 'qwen3.8-omni-flash' }] });
-      return sse({ choices: [{ index: 0, finish_reason: 'stop', delta: { content: JSON.stringify({ title: '笔记', summary: '摘要', schemaVersion: 2, uncertainties: [], materials: [part], notes: [part] }) } }] });
+      return sse({ choices: [{ index: 0, finish_reason: 'stop', delta: { content: JSON.stringify({ title: '笔记', summary: '摘要', schemaVersion: 2, originalSubtitle: '呃，我现在还不能确定。\n要再等等。', uncertainties: [], materials: [part], notes: [part] }) } }] });
     };
     const analyzed = await invoke('analyze', { filePath, duration: 10 });
     assert.equal(analyzed.success, true, analyzed.error);
@@ -82,6 +82,8 @@ test('IPC lifecycle: private key, report versions, edits, relocation, and provid
     assert(events.every(event => !event.plan.steps.some(step => step.id === 'transcribe')));
     assert(events.at(-1).finishedAt >= events[0].startedAt);
     const first = analyzed.data.reports[0];
+    assert.equal(first.originalSubtitle, undefined);
+    assert.deepEqual(analyzed.data.originalSubtitles, [{ reportId: first.id, text: '呃，我现在还不能确定。\n要再等等。' }]);
     const analysisFetch = globalThis.fetch;
     let speechCalls = 0;
     const wav = wavFixture();
@@ -136,13 +138,15 @@ test('IPC lifecycle: private key, report versions, edits, relocation, and provid
     assert.equal(proxied.success, true, proxied.error);
     assert(globalThis.__aiTest.urls.every(url => url.startsWith('https://new.example/compatible-mode/v1/')));
     const stored = globalThis.__aiTest.values.videos.find(item => item.id === original.id);
-    const json = JSON.stringify({ title: '恢复笔记', summary: '摘要', schemaVersion: 2, uncertainties: [], materials: [], notes: [part] });
-    stored.pendingAnalysis = { response: { choices: [{ finish_reason: 'stop', message: { content: '```json\n' + json + '\n```' } }] }, duration: 10, model: 'qwen3.8-omni-flash', sourceHash: stored.hash, createdAt: new Date().toISOString() };
+    const json = JSON.stringify({ title: '恢复笔记', summary: '摘要', schemaVersion: 2, originalSubtitle: '我、我可能还得再等等。\n  目前还没决定。', uncertainties: [], materials: [], notes: [part] });
+    stored.pendingAnalysis = { response: { choices: [{ finish_reason: 'stop', message: { content: '```json\n' + json + '\n```' } }] }, duration: 10, model: 'qwen3.8-omni-flash', promptVersion: 5, sourceHash: stored.hash, createdAt: new Date().toISOString() };
     const callsBeforeRecovery = globalThis.__aiTest.urls.length;
     const recovered = await invoke('recover', { id: original.id });
     assert.equal(recovered.success, true, recovered.error);
     assert.equal(recovered.data.reports.at(-1).title, '恢复笔记');
     assert.equal(recovered.data.pendingAnalysis, undefined);
+    assert.equal(recovered.data.originalSubtitles.at(-1).text, JSON.parse(json).originalSubtitle);
+    assert.equal(recovered.data.originalSubtitles.at(-1).reportId, recovered.data.reports.at(-1).id);
     assert.equal(globalThis.__aiTest.urls.length, callsBeforeRecovery);
     await testSpeakingProject({ invoke, ai, original, recovered, relocated, other, galleryProjectIndex });
     assert.equal((await invoke('annotation-delete', { id: original.id, annotationId: annotation.id })).data.length, 0);
@@ -175,6 +179,7 @@ async function testSpeakingProject({ invoke, ai, original, recovered, relocated,
     assert.equal(result.success, true, result.error);
     assert.equal(result.data.turns[0].sources.reports[0].reportId, reportId);
     assert.match(requests[0].messages.at(-1).content, /恢复笔记/);
+    assert.equal(JSON.parse(requests[0].messages.at(-1).content).context.subtitles, undefined);
     assert.doesNotMatch(JSON.stringify(requests[0]), /data:;base64|video_url/);
     const script = await invoke('project-script', { id, text: result.data.turns[0].answer });
     assert.equal(script.success, true, script.error);
@@ -185,19 +190,52 @@ async function testSpeakingProject({ invoke, ai, original, recovered, relocated,
     const retake = linked.recordings.find(item => item.videoId !== original.id);
     assert.equal(retake.scriptVersionId, scriptVersionId);
     assert.equal(galleryProjectIndex()[other], '试讲练习');
+    assert.equal(retake.subtitleReportId, undefined);
+    assert.equal(linked.recordings.find(item => item.videoId === original.id).subtitleReportId, reportId);
+    const subtitleRefs = [{ videoId: original.id, reportId }];
+    assert.equal((await invoke('project-chat', { ...request, subtitleRefs: [{ videoId: 'outside', reportId }], question: '原话是什么？' })).success, false);
+    assert.equal((await invoke('project-chat', { ...request, subtitleRefs: [{ videoId: retake.videoId, reportId }], question: '原话是什么？' })).success, false);
+    assert.equal(requests.length, 1);
 
     const continuation = await invoke('project-chat', {
       id, videoId: retake.videoId, comparisonVideoId: original.id, comparisonReportId: reportId,
-      scriptVersionId, question: '把它改得更口语化',
+      subtitleRefs, scriptVersionId, question: '把它改得更口语化',
     });
     assert.equal(continuation.success, true, continuation.error);
     assert.equal(continuation.data.turns.length, 2);
     assert.equal(requests[1].messages[2].content, '这是一份口播稿。');
-    assert.match(requests[1].messages.at(-1).content, /把它改得更口语化/);
+    const { context } = JSON.parse(requests[1].messages.at(-1).content);
+    assert.equal(context.reports.length, 1);
+    assert.deepEqual(context.subtitles, [{
+      ...subtitleRefs[0], name: path.basename(relocated), text: recovered.data.originalSubtitles.at(-1).text,
+    }]);
+    assert.deepEqual(continuation.data.turns[1].sources.subtitles, [{ ...subtitleRefs[0], name: path.basename(relocated) }]);
+
+    globalThis.fetch = analysisFetch;
+    const retakeAnalysis = await invoke('analyze', { filePath: other, duration: 10 });
+    assert.equal(retakeAnalysis.success, true, retakeAnalysis.error);
+    const retakeSubtitle = retakeAnalysis.data.originalSubtitles.at(-1);
+    globalThis.fetch = async (_url, { body }) => {
+      requests.push(JSON.parse(body));
+      return sse({ choices: [{ index: 0, finish_reason: 'stop', delta: { content: '两次录制的原话。' } }] });
+    };
+    const multiple = await invoke('project-chat', {
+      id, videoId: retake.videoId, question: '比较两段原字幕',
+      subtitleRefs: [...subtitleRefs, { videoId: retake.videoId, reportId: retakeSubtitle.reportId }],
+    });
+    assert.equal(multiple.success, true, multiple.error);
+    const multipleContext = JSON.parse(requests[2].messages.at(-1).content).context;
+    assert.deepEqual(multipleContext.reports, []);
+    assert.deepEqual(multipleContext.subtitles.map(({ videoId, text }) => [videoId, text]), [
+      [original.id, recovered.data.originalSubtitles.at(-1).text],
+      [retake.videoId, retakeSubtitle.text],
+    ]);
+    const previousUser = requests[2].messages.filter(message => message.role === 'user').at(-2);
+    assert.deepEqual(JSON.parse(previousUser.content).sources.subtitles, continuation.data.turns[1].sources.subtitles);
 
     globalThis.fetch = async () => sse({ choices: [{ index: 0, finish_reason: 'length', delta: { content: '未完成' } }] });
     assert.equal((await invoke('project-chat', { ...request, question: '再改一次' })).success, false);
-    assert.equal((await invoke('project-open', { videoId: retake.videoId })).data.project.turns.length, 2);
+    assert.equal((await invoke('project-open', { videoId: retake.videoId })).data.project.turns.length, 3);
     assert.equal((await invoke('project-remove', { id, videoId: retake.videoId })).success, true);
     assert.equal((await invoke('project-open', { videoId: retake.videoId })).data.project, null);
     assert.equal(await fs.readFile(other, 'utf8'), 'other');

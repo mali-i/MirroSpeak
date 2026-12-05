@@ -18,9 +18,19 @@ import { DEFAULT_BASE_URL, DEFAULT_MODEL, normalizeBaseUrl } from './endpoint.mj
 // Separate from generic renderer-accessible configuration.
 const database = new Store({ name: 'video-notes' });
 const records = () => database.get('videos', []);
+const analysisPromptVersion = 5;
 const projects = speakingProjects(database, records);
 export const galleryProjectIndex = projects.galleryIndex;
 const writeRecord = record => database.set('videos', [...records().filter(item => item.id !== record.id), record]);
+function saveAnalysis(record, { originalSubtitle, ...report }) {
+  record.reports.push(report);
+  if (originalSubtitle?.trim()) {
+    record.originalSubtitles = [...(record.originalSubtitles || []), { reportId: report.id, text: originalSubtitle }];
+  }
+  delete record.pendingAnalysis;
+  writeRecord(record);
+  return record;
+}
 export function linkedAccess(targetPath) {
   return database.get('access', []).find(item => path.resolve(item.path) === path.resolve(targetPath)) || null;
 }
@@ -202,17 +212,14 @@ export function registerAI({ withDirectoryAccess, getDirectoryAccessForPath, fet
         if (stats.size > 2 * 1024 ** 3) throw new Error('首版支持最大 2 GB 的视频。');
         const report = await analyze({ apiKey, baseUrl, videoUrl, model, filePath: record.path, duration, signal: controller.signal, progress, onInvalidResponse: (response, inputMetadata) => {
           const current = records().find(item => item.id === record.id) || record;
-          writeRecord({ ...current, pendingAnalysis: { response, ...inputMetadata, duration, model, baseUrl, sourceHash: record.hash, createdAt: new Date().toISOString() } });
+          writeRecord({ ...current, pendingAnalysis: { response, ...inputMetadata, duration, model, baseUrl, promptVersion: analysisPromptVersion, sourceHash: record.hash, createdAt: new Date().toISOString() } });
         } });
         controller.signal.throwIfAborted();
         progress({ stage: 'save', message: '正在复核原视频并保存笔记…' });
         if (await fingerprint(record.path, controller.signal) !== record.hash) throw new Error('分析期间视频发生变化，报告未保存。');
-        const version = { ...report, id: crypto.randomUUID(), createdAt: new Date().toISOString(), model, baseUrl, sourceHash: record.hash, duration, promptVersion: 4 };
+        const version = { ...report, id: crypto.randomUUID(), createdAt: new Date().toISOString(), model, baseUrl, sourceHash: record.hash, duration, promptVersion: analysisPromptVersion };
         const current = records().find(item => item.id === record.id) || record;
-        const updated = { ...current, reports: [...current.reports, version] };
-        delete updated.pendingAnalysis;
-        writeRecord(updated);
-        return updated;
+        return saveAnalysis(current, version);
       });
     } catch (error) {
       failure = error; failedStage = currentStage; throw error;
@@ -227,12 +234,9 @@ export function registerAI({ withDirectoryAccess, getDirectoryAccessForPath, fet
     const record = records().find(item => item.id === id);
     const pending = record?.pendingAnalysis;
     if (!pending || pending.sourceHash !== record.hash) throw new Error('没有可以重新解析的本地响应。');
-    const report = parseReportResponse(pending.response, pending.duration);
+    const report = parseReportResponse(pending.response, pending.duration, { requireSubtitle: pending.promptVersion >= analysisPromptVersion });
     const { response, ...metadata } = pending;
-    record.reports.push({ ...report, ...metadata, id: crypto.randomUUID(), usage: response.usage || null, promptVersion: 4 });
-    delete record.pendingAnalysis;
-    writeRecord(record);
-    return record;
+    return saveAnalysis(record, { ...report, promptVersion: 4, ...metadata, id: crypto.randomUUID(), usage: response.usage || null });
   });
   handle('save', ({ id, reportId, notes }) => {
     const record = records().find(item => item.id === id);
