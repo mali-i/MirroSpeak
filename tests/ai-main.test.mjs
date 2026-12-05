@@ -20,7 +20,15 @@ test('IPC lifecycle: private key, report versions, edits, relocation, and provid
     export const app = { getPath: () => state.cacheDir };
     export const shell = { openExternal: async url => { state.openedUrl = url; } };
     export const dialog = { showOpenDialog: async () => ({ canceled: false, filePaths: [state.chosen] }) };
-    export const safeStorage = { isEncryptionAvailable: () => state.storageAvailable !== false, getSelectedStorageBackend: () => 'gnome_libsecret', encryptString: text => Buffer.from('encrypted:' + text), decryptString: bytes => bytes.toString().slice(10) };
+    export const safeStorage = {
+      isEncryptionAvailable: () => state.storageAvailable !== false,
+      getSelectedStorageBackend: () => 'gnome_libsecret',
+      encryptString: text => Buffer.from('encrypted:' + text),
+      decryptString: bytes => {
+        if (bytes.toString('base64') === state.unreadableCiphertext) throw new Error('Decryption failed');
+        return bytes.toString().slice(10);
+      },
+    };
   `;
   const store = `export default class Store {
     get(key, fallback) { return structuredClone(globalThis.__aiTest.values[key] ?? fallback); }
@@ -213,7 +221,12 @@ test('IPC lifecycle: private key, report versions, edits, relocation, and provid
       close() { this.readyState = 3; this.dispatchEvent(new Event('close')); }
     };
     const voiceRequest = { sessionId: 'voice-1', videoId: original.id, reportId: first.id, position: 7.4 };
-    assert.equal((await invoke('video-voice-start', voiceRequest)).success, false);
+    const oldCiphertext = globalThis.__aiTest.values.encryptedKey;
+    globalThis.__aiTest.unreadableCiphertext = oldCiphertext;
+    const failedVoice = await invoke('video-voice-start', voiceRequest);
+    assert.equal(failedVoice.success, false);
+    assert.match(failedVoice.error, /请在设置中重新输入 Key 并保存配置/);
+    assert.equal(globalThis.__aiTest.values.encryptedKey, oldCiphertext);
     assert.equal(socket, undefined);
     assert.equal((await invoke('configure', { apiKey: 'voice-test-key', model: 'qwen3.8-omni-flash',
       baseUrl: 'https://ws-test.cn-beijing.maas.aliyuncs.com/compatible-mode/v1' })).success, true);

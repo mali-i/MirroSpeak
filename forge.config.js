@@ -1,5 +1,6 @@
 require('dotenv').config();
 const path = require('node:path');
+const { productName } = require('./package.json');
 
 const platformArgIndex = process.argv.findIndex((arg) => arg === '--platform');
 const platformFromArgs = platformArgIndex >= 0
@@ -26,13 +27,13 @@ module.exports = {
   outDir: forgeOutDir,
   packagerConfig: {
     asar: true,
-    executableName: 'VideoLog',
+    executableName: productName,
     appBundleId: 'cn.com.mirrospeak',
     buildVersion,
     icon: path.join(__dirname, 'assets', 'icons', 'icon'),
     extendInfo: {
-      CFBundleName: 'VideoLog',
-      CFBundleDisplayName: 'VideoLog',
+      CFBundleName: productName,
+      CFBundleDisplayName: productName,
       ITSAppUsesNonExemptEncryption: false,
       NSCameraUsageDescription: 'Application needs access to the camera for video recording.',
       NSMicrophoneUsageDescription: 'Application needs access to the microphone for audio recording.',
@@ -110,7 +111,7 @@ module.exports = {
       config: {
         repository: {
           owner: 'mali-i',
-          name: 'VideoLog'
+          name: 'MirroSpeak'
         },
         prerelease: false,
         draft: true

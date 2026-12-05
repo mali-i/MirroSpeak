@@ -14,8 +14,6 @@ if (started) {
   app.quit();
 }
 
-app.setName('VideoLog');
-
 protocol.registerSchemesAsPrivileged([
   {
     scheme: 'media',
@@ -199,7 +197,7 @@ const createApplicationMenu = () => {
       role: 'windowMenu',
       submenu: [
         {
-          label: 'Open VideoLog',
+          label: `Open ${app.name}`,
           accelerator: 'CmdOrCtrl+1',
           click: showMainWindow,
         },
@@ -221,7 +219,7 @@ const createMacDockMenu = () => {
 
   app.dock.setMenu(Menu.buildFromTemplate([
     {
-      label: 'Open VideoLog',
+      label: `Open ${app.name}`,
       click: showMainWindow,
     },
   ]));

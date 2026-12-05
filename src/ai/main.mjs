@@ -67,7 +67,11 @@ export function linkedAccess(targetPath) {
 const key = () => {
   const value = database.get('encryptedKey');
   if (database.get('provider') !== 'qwen-omni' || !value || !isSecureStorageAvailable(safeStorage)) throw new Error('请先在设置中保存 API Key。');
-  return safeStorage.decryptString(Buffer.from(value, 'base64'));
+  try {
+    return safeStorage.decryptString(Buffer.from(value, 'base64'));
+  } catch {
+    throw new Error('无法解密已保存的百炼 API Key。请在设置中重新输入 Key 并保存配置。');
+  }
 };
 const configuredBaseUrl = () => database.get('provider') === 'qwen-omni' ? database.get('baseUrl', DEFAULT_BASE_URL) : DEFAULT_BASE_URL;
 const publicSettings = () => ({ provider: 'qwen-omni', baseUrl: configuredBaseUrl(), model: database.get('provider') === 'qwen-omni' ? database.get('model', DEFAULT_MODEL) : DEFAULT_MODEL, hasKey: database.get('provider') === 'qwen-omni' && !!database.get('encryptedKey'), secureStorage: isSecureStorageAvailable(safeStorage) });
