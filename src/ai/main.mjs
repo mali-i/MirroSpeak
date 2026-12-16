@@ -1,3 +1,4 @@
+import { normalizeAnalysisFocus } from './analysis-prompt.mjs';
 import { videoInputIssue, exceedsInlineLimit } from './video-input.mjs';
 import { readingChunks } from '../tts/text.mjs';
 import { synthesize } from '../tts/service.mjs';
@@ -34,7 +35,7 @@ function records() {
   database.set('videos', normalized);
   return normalized;
 }
-const analysisPromptVersion = 5;
+const subtitleRequiredSince = 5;
 const conversations = videoChats(database, records);
 const writeRecord = record => database.set('videos', [...records().filter(item => item.id !== record.id), record]);
 function saveAnalysis(record, { originalSubtitle, ...report }) {
@@ -293,7 +294,9 @@ export function registerAI({ withDirectoryAccess, getDirectoryAccessForPath, fet
     } finally { stop(); }
   });
   handle('cancel', () => { active?.abort(); });
-  handle('analyze', async ({ filePath, duration, videoUrl }, event) => {
+  handle('analyze', async ({ filePath, duration, videoUrl, focus: input }, event) => {
+    const focus = normalizeAnalysisFocus(input);
+    const analysisPromptVersion = focus ? 6 : 5;
     if (active) throw new Error('已有视频正在分析，请等待或取消。');
     if (!Number.isFinite(duration) || duration <= 0) throw new Error('视频时长无效，请等待播放器加载时长。');
     const apiKey = key();
@@ -321,7 +324,7 @@ export function registerAI({ withDirectoryAccess, getDirectoryAccessForPath, fet
         const compressor = compress ? path.join(app.isPackaged ? path.dirname(process.execPath)
           : path.join(app.getAppPath(), 'native', '.build'), 'MirroVideoCompressor') : undefined;
         if (compress) Object.assign(plan, createAnalysisPlan(model, videoUrl, true));
-        const report = await analyze({ apiKey, baseUrl, videoUrl, model, compressor, filePath: record.path, duration, signal: controller.signal, progress, onInvalidResponse: (response, inputMetadata) => {
+        const report = await analyze({ apiKey, baseUrl, videoUrl, focus, model, compressor, filePath: record.path, duration, signal: controller.signal, progress, onInvalidResponse: (response, inputMetadata) => {
           const current = records().find(item => item.id === record.id) || record;
           writeRecord({ ...current, pendingAnalysis: { response, ...inputMetadata, duration, model, baseUrl, promptVersion: analysisPromptVersion, sourceHash: record.hash, createdAt: new Date().toISOString() } });
         } });
@@ -345,7 +348,7 @@ export function registerAI({ withDirectoryAccess, getDirectoryAccessForPath, fet
     const record = records().find(item => item.id === id);
     const pending = record?.pendingAnalysis;
     if (!pending || pending.sourceHash !== record.hash) throw new Error('没有可以重新解析的本地响应。');
-    const report = parseReportResponse(pending.response, pending.duration, { requireSubtitle: pending.promptVersion >= analysisPromptVersion });
+    const report = parseReportResponse(pending.response, pending.duration, { requireSubtitle: pending.promptVersion >= subtitleRequiredSince });
     const { response, ...metadata } = pending;
     return saveAnalysis(record, { ...report, promptVersion: 4, ...metadata, id: crypto.randomUUID(), usage: response.usage || null });
   });

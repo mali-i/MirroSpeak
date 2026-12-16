@@ -1,3 +1,4 @@
+import { analysisPrompt, MAX_ANALYSIS_FOCUS } from '../src/ai/analysis-prompt.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
@@ -142,4 +143,33 @@ echo 75
   assert.equal((await analyze({ ...options, videoUrl: link })).compressed, false);
   assert.equal(calls, 2);
   assert.equal(await fs.readFile(filePath, 'utf8'), 'original');
+});
+
+test('analysis focus is optional, bounded and leaves the default instructions unchanged', () => {
+  const baseline = analysisPrompt(10);
+  assert.deepEqual(analysisPrompt(10, '  '), baseline);
+  assert.match(baseline.prompt, /不评价演讲能力/);
+  assert.throws(() => analysisPrompt(10, {}), /分析要求/);
+  assert.throws(() => analysisPrompt(10, 'a'.repeat(MAX_ANALYSIS_FOCUS + 1)), /分析要求/);
+});
+
+test('custom analysis sends exactly the previewed instructions with the fixed output schema', async () => {
+  const original = globalThis.fetch;
+  const focus = '分析我的口头禅。\n请举例说明“那个”的使用。';
+  const preview = analysisPrompt(18.5, focus);
+  assert.match(preview.prompt, /首个主题/);
+  assert.ok(preview.prompt.includes(JSON.stringify(focus)));
+  assert.doesNotMatch(preview.prompt, /不评价演讲能力/);
+  assert.match(preview.system, /不得更改输出结构/);
+  let body;
+  globalThis.fetch = async (_url, init) => {
+    body = JSON.parse(init.body);
+    return reply();
+  };
+  try {
+    await analyze({ apiKey: 'test-key', baseUrl, videoUrl: 'https://example.com/a.mp4', duration: 18.5, focus });
+    assert.equal(body.messages[0].content, preview.system);
+    assert.equal(body.messages[1].content[1].text, preview.prompt);
+    assert.equal(body.response_format.type, 'json_object');
+  } finally { globalThis.fetch = original; }
 });

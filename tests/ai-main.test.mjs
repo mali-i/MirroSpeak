@@ -101,6 +101,9 @@ test('IPC lifecycle: private key, report versions, edits, relocation, and provid
       if (options.method !== 'POST') return Response.json({ data: [{ id: 'qwen3.8-omni-flash' }] });
       return sse({ choices: [{ index: 0, finish_reason: 'stop', delta: { content: JSON.stringify({ title: '笔记', summary: '摘要', schemaVersion: 2, originalSubtitle: modelSubtitle, uncertainties: [], materials: [part], notes: [part] }) } }] });
     };
+    const invalidFocus = await invoke('analyze', { filePath, duration: 10, focus: 42 });
+    assert.match(invalidFocus.error, /分析要求/);
+    assert.deepEqual(globalThis.__aiTest.urls, []);
     const analyzed = await invoke('analyze', { filePath, duration: 10 });
     assert.equal(analyzed.success, true, analyzed.error);
     assert.equal(events.at(-1).status, 'complete');

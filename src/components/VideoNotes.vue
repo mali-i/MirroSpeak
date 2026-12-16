@@ -46,44 +46,49 @@
           <p v-if="error" role="alert" class="notice error">{{ error }}</p>
           <p v-else-if="status" role="status" class="notice">{{ status }}</p>
           <section v-show="activePanel === 'analysis'" ref="analysisSetup" class="report-content ai-compose" aria-label="AI 视频笔记" tabindex="-1">
-            <div class="analysis-intro">
-              <div class="ai-title-group"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" aria-hidden="true"><path d="m10 4 2.5 7L20 14l-7.5 2.5L10 23l-2.5-6.5L1 14l6.5-3zM19 1v8m-4-4h8"/></svg> {{ hasMaterial ? '重新分析' : 'AI 分析' }}</div>
-              <h2>{{ report ? '生成新版笔记' : '把视频整理成笔记' }}</h2>
+            <div v-if="!busy" class="analysis-intro">
+              <h2><svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" aria-hidden="true"><path d="m10 4 2.5 7L20 14l-7.5 2.5L10 23l-2.5-6.5L1 14l6.5-3zM19 1v8m-4-4h8"/></svg>{{ report ? '生成新版笔记' : 'AI 视频分析' }}</h2>
               <p v-if="hasMaterial">{{ report ? '保留已有笔记版本。' : '' }}{{ originalSubtitle ? '如果生成了新正文，它会替换当前正文，包括手动修改的内容。' : '分析也会尝试提取视频正文。' }}</p>
-              <p v-else>从笔记看重点，回到视频正文核对原话。读到有疑问的地方，可以随时问 AI。</p>
+              <p v-else>自动生成概览、主题笔记和视频正文，点击时间点即可回看。</p>
             </div>
             <div v-if="recoverable" class="consent"><strong>上次分析尚未完成</strong><p>重新解析已保存的结果，无需上传或再次调用模型。</p><button :disabled="busy || recovering || subtitleDraft !== null" @click="recover">{{ recovering ? '正在恢复…' : '恢复分析结果' }}</button></div>
             <p v-if="subtitleDraft !== null" class="input-issue">请先返回正文保存或取消编辑，再重新分析。</p>
             <AnalysisProgress v-if="task && task.status !== 'complete'" :task="task" />
-            <div v-if="!loading && (!previewPlan || !savedAISettings?.hasKey)" class="consent">
+            <div v-if="busy" class="analysis-actions">
+              <button class="cancel-analysis" :disabled="cancelRequested" @click="cancel">{{ cancelRequested ? '正在取消…' : '取消分析' }}</button>
+            </div>
+            <div v-else-if="!loading && (!previewPlan || !savedAISettings?.hasKey)" class="consent">
               <strong>连接通义千问</strong>
               <p>{{ settingsError || '使用自己的百炼密钥开启 AI 分析。连接时不会上传视频，录制和回放无需配置。' }}</p>
               <button @click="setup.open()">{{ savedAISettings?.hasKey ? '管理连接' : '开始配置' }}</button>
             </div>
-            <template v-else-if="previewPlan && savedAISettings?.hasKey">
-              <div class="model-name">分析模型 <strong>{{ previewPlan.model }}</strong></div>
+            <div v-if="previewPlan && savedAISettings?.hasKey" v-show="!busy">
               <template v-if="record && !record.missing">
-                <p class="input-summary">
-                  {{ limitIssue ? '超出分析限制' : videoUrl.trim() ? '通过链接读取' : linkRequired ? '需要视频链接' : compress ? '自动压缩后提交' : '原视频直传' }}
-                  <span v-if="record.sizeBytes != null"> · {{ (record.sizeBytes / 1e6).toFixed(2) }} MB</span>
-                  <span v-if="duration"> · {{ time(duration * 1000) }}</span>
-                  <SettingsHelp label="视频限制与计费说明">
-                    直传须在 Base64 编码后小于 10 MB。超限时 macOS 会尝试压缩临时副本。填写公网链接可跳过压缩，最大 2 GB。
+                <div class="input-summary">
+                  <span class="model-name">{{ profile.label }}</span>
+                  <span>
+                    {{ limitIssue ? '超出分析限制' : videoUrl.trim() ? '通过链接读取' : linkRequired ? '需要视频链接' : compress ? '自动压缩' : '原视频直传' }}
+                    <span v-if="record.sizeBytes != null"> · {{ (record.sizeBytes / 1e6).toFixed(2) }} MB</span>
+                    <span v-if="duration"> · {{ time(duration * 1000) }}</span>
+                  </span>
+                  <SettingsHelp label="视频压缩、限制与计费说明">
+                    <template v-if="compress && !limitIssue">本机只压缩副本，原片不变。要保留原画质，请使用原视频链接。</template>
+                    直传须在 Base64 编码后小于 10 MB。公网链接支持最大 2 GB 的视频。
                     <template v-if="profile">当前模型最长支持 {{ profile.maxVideoHours }} 小时。</template>
                     画面和声音分别计费，笔记保存在本机。
                   </SettingsHelp>
-                </p>
-                <p v-if="compress && !limitIssue" class="setup-hint">在本机压缩副本，原片不变。画面和声音细节可能减少，填写链接可保留原始质量。</p>
+                </div>
                 <details v-if="!limitIssue" class="ai-options" :open="linkRequired">
-                  <summary>原视频链接<span class="option-state">{{ linkRequired ? '必填' : '可选' }}</span></summary>
+                  <summary>{{ linkRequired ? '请填写原视频链接' : videoUrl.trim() ? '编辑视频链接' : '使用原视频链接' }}<span class="option-state">{{ linkRequired ? '必填' : videoUrl.trim() ? '已填写' : '可选' }}</span></summary>
                   <div class="option-content">
                     <input id="analysis-video-url" v-model="videoUrl" type="url" aria-label="原视频链接" :required="linkRequired" :disabled="busy" placeholder="https://…" autocomplete="off" />
                     <p>模型将读取链接中的视频，请确保与本地原片一致且链接有效。应用不会自动上传到云存储。</p>
+                    <button v-if="videoUrl && !linkRequired" class="use-local" :disabled="busy" @click="videoUrl = ''">改用本地视频</button>
                   </div>
                 </details>
                 <p v-if="inputIssue" class="input-issue" role="status">{{ inputIssue }}</p>
-                <p v-if="savedAISettings?.baseUrl" class="endpoint">服务地址：{{ endpoint }}</p>
               </template>
+              <AnalysisPreferences v-if="!limitIssue" v-model="analysisFocus" :duration="duration" :disabled="busy || recovering" />
               <div v-if="!limitIssue" class="ai-compose-footer">
                 <aside class="privacy-notice" aria-labelledby="privacy-title">
                   <strong id="privacy-title">
@@ -93,6 +98,10 @@
                     </svg>
                     隐私提示
                   </strong>
+                  <details class="endpoint" :open="customEndpoint">
+                    <summary>{{ customEndpoint ? '请确认自定义服务地址' : '服务地址' }}</summary>
+                    {{ endpoint }}
+                  </details>
                   <p v-if="videoUrl.trim() || linkRequired">阿里云百炼将通过你提供的链接读取原视频。</p>
                   <p v-else>分析时会将{{ compress ? '压缩后的视频副本' : '原视频' }}发送至阿里云百炼。</p>
                   <BailianPrivacy />
@@ -100,11 +109,10 @@
                 </aside>
                 <label class="analysis-consent"><input v-model="consent" type="checkbox" :disabled="busy || recovering || subtitleDraft !== null || !!inputIssue || record?.missing" /><span>我已知悉并同意将视频内容交由阿里云百炼进行 AI 分析，可能产生费用。</span></label>
                 <div class="analysis-actions">
-                  <button v-if="busy" class="cancel-analysis" :disabled="cancelRequested" @click="cancel">{{ cancelRequested ? '正在取消…' : '取消' }}</button>
-                  <button class="generate-notes" :disabled="busy || recovering || subtitleDraft !== null || loading || !!inputIssue || !record || !previewPlan || !savedAISettings?.hasKey || !consent || !duration || record?.missing" @click="analyze">{{ busy ? '分析中…' : hasMaterial ? '确认重新分析' : '开始分析' }}</button>
+                  <button class="generate-notes" :disabled="busy || recovering || subtitleDraft !== null || loading || !!inputIssue || !record || !previewPlan || !savedAISettings?.hasKey || !consent || !duration || record?.missing" @click="analyze">{{ hasMaterial ? '确认重新分析' : '开始分析' }}</button>
                 </div>
               </div>
-            </template>
+            </div>
           </section>
           <section v-if="originalSubtitle" v-show="activePanel === 'text'" class="report-content video-text" aria-label="视频正文">
             <div class="text-toolbar">
@@ -219,6 +227,7 @@
   </div>
 </template>
 <script setup>
+import AnalysisPreferences from './AnalysisPreferences.vue';
 import BailianPrivacy from './BailianPrivacy.vue';
 import { ref, computed, watch, nextTick, onMounted, onBeforeUnmount } from 'vue';
 import { readingChunks } from '../tts/text.mjs';
@@ -254,12 +263,19 @@ const subtitleDraft = ref(null), subtitleInput = ref(null), subtitleEditButton =
 const subtitleError = ref(''), subtitleStatus = ref('');
 const record = ref(null), player = ref(null), duration = ref(0), version = ref(''), busy = ref(false), loading = ref(true), consent = ref(false), status = ref(''), error = ref('');
 const endpoint = computed(() => savedAISettings.value?.baseUrl || '未配置百炼 API 地址');
+const customEndpoint = computed(() => {
+  try {
+    const url = new URL(endpoint.value);
+    return url.protocol !== 'https:' || !/(^|\.)(maas|dashscope(?:-intl|-us)?)\.aliyuncs\.com$/.test(url.hostname);
+  } catch { return true; }
+});
 const settingsError = ref('');
 const previewPlan = computed(() => {
   try { return savedAISettings.value ? createAnalysisPlan(savedAISettings.value.model, videoUrl.value, compress.value) : null; }
   catch { return null; }
 });
 const videoUrl = ref('');
+const analysisFocus = ref('');
 const profile = computed(() => previewPlan.value && getModelProfile(previewPlan.value.model));
 const media = computed(() => ({
   bytes: record.value?.sizeBytes, duration: duration.value, nativeCompression: savedAISettings.value?.nativeCompression,
@@ -271,7 +287,7 @@ const input = computed(() => profile.value && !record.value?.missing
   : null);
 const limitIssue = computed(() => input.value && videoLimitIssue(input.value));
 const inputIssue = computed(() => input.value && videoInputIssue(input.value));
-watch([videoUrl, endpoint, compress, linkRequired, activePanel, () => record.value?.path], () => { consent.value = false; });
+watch([analysisFocus, videoUrl, endpoint, compress, linkRequired, activePanel, () => record.value?.path], () => { consent.value = false; });
 let mounted = true;
 const report = computed(() => record.value?.reports.find(item => item.id === version.value));
 const reportVersion = computed(() => {
@@ -386,9 +402,9 @@ async function analyze() {
     await refreshAISettings(window.electronAPI);
     if (!previewPlan.value) throw new Error('请在设置中选择支持的模型并保存配置。');
     if (inputIssue.value) throw new Error(inputIssue.value);
-    if (!consent.value) throw new Error('服务地址已更新，请确认后重新勾选。');
+    if (!consent.value) throw new Error('分析内容或服务地址已更新，请确认后重新勾选。');
     task.value = applyProgress(task.value, { plan: previewPlan.value });
-    const value = await call('analyze', { filePath: record.value.path, duration: duration.value, videoUrl: videoUrl.value.trim() }); if (mounted) { assign(value); if (activePanel.value === 'analysis') openPanel('notes'); if (task.value?.status !== 'complete') task.value = applyProgress(task.value, { stage: 'complete', status: 'complete', message: '个人笔记已保存。', finishedAt: Date.now() }); emit('updated'); } }
+    const value = await call('analyze', { focus: analysisFocus.value, filePath: record.value.path, duration: duration.value, videoUrl: videoUrl.value.trim() }); if (mounted) { assign(value); if (activePanel.value === 'analysis') openPanel('notes'); if (task.value?.status !== 'complete') task.value = applyProgress(task.value, { stage: 'complete', status: 'complete', message: '个人笔记已保存。', finishedAt: Date.now() }); emit('updated'); } }
   catch (e) { if (mounted) { recoverable.value = !!e.recoverable; if (task.value?.status !== 'cancelled') error.value = e.message; if (task.value?.status === 'running') task.value = applyProgress(task.value, { status: 'failed', message: '处理未完成，请查看下方错误。', finishedAt: Date.now() }); status.value = ''; } }
   finally { busy.value = false; consent.value = false; }
 }
@@ -492,35 +508,35 @@ button, select { padding: 8px 12px; border: 1px solid var(--field-border); borde
 .report-empty p { font-size: 13px; color: var(--caption); line-height: 1.9; }
 .report-loading { flex-shrink: 0; margin: 12px 24px; font-size: 13px; color: var(--caption); padding-right: 24px; }
 .report-pane button:focus-visible, .report-pane select:focus-visible, .report-pane summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
-.ai-compose { padding-top: 26px; color: #525252; font-size: 13px; line-height: 1.7; overflow-wrap: anywhere; }
-.analysis-intro { padding: 4px 0 22px; border-bottom: 1px solid var(--line); margin-bottom: 22px; }
-.ai-title-group { display: flex; align-items: center; gap: 6px; color: var(--muted); font-size: 12px; font-weight: 600; }
-.analysis-intro h2 { color: var(--ink); font-size: 22px; line-height: 1.4; margin: 12px 0 8px; font-weight: 600; }
-.analysis-intro p { margin: 0; max-width: 34em; }
-.model-name { display: flex; flex-wrap: wrap; gap: 8px; margin: 18px 0 8px; font-size: 12px; }
-.model-name strong { color: var(--body-text); font-weight: 500; }
-.ai-compose .setup-hint { font-size: 12px; margin: 8px 0; }
+.ai-compose { padding-block: 20px; color: var(--muted); font-size: 13px; line-height: 1.6; overflow-wrap: anywhere; }
+.analysis-intro h2 { display: flex; align-items: center; gap: 9px; color: var(--ink); font-size: 20px; line-height: 1.4; margin: 0 28px 5px 0; font-weight: 600; }
+.analysis-intro svg { color: var(--accent); }
+.analysis-intro p { margin: 0; }
+.input-summary { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 8px; font-size: 12px; margin-top: 14px; }
+.model-name { color: var(--body-text); font-weight: 500; padding-right: 10px; border-right: 1px solid var(--field-border); line-height: 1.2; }
 .ai-options { border: 0; }
-.ai-compose .input-summary { background: var(--canvas); padding: 12px 14px; border-radius: 8px; color: var(--ink); margin: 12px 0 0; }
+.option-content .use-local { background: transparent; border: 0; color: var(--accent); padding: 6px 0; font-size: 12px; }
 .ai-compose .input-issue { margin: 4px 0 8px; color: #92400e; font-size: 12px; }
-.ai-compose .endpoint { margin: 0; font-size: 11px; }
-.ai-options summary { padding: 10px 0; font-size: 12px; color: var(--muted); cursor: pointer; }
+.endpoint summary { cursor: pointer; color: var(--muted); }
+.ai-options summary { padding: 6px 0; font-size: 12px; color: var(--muted); cursor: pointer; }
 .optional, .option-state { margin-left: 8px; font-size: 11px; color: var(--caption); }
 .option-state { color: var(--body-text); }
 .option-content { padding: 4px 0 10px; }
 .option-content input { box-sizing: border-box; width: 100%; min-width: 0; padding: 9px 10px; border: 1px solid var(--field-border); border-radius: 6px; background: var(--canvas); color: var(--body-text); font-size: 12px; }
 .ai-compose .option-content p { margin: 8px 0 0; font-size: 12px; line-height: 1.7; }
 .endpoint { overflow-wrap: anywhere; }
-.ai-compose-footer { border-top: 1px solid var(--line); margin-top: 18px; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 16px; padding-top: 18px; }
-.privacy-notice { flex: 1 1 100%; min-width: 0; padding: 14px 16px; border-radius: 10px; background: var(--subtle); font-size: 12px; line-height: 1.65; color: var(--body-text); }
-.privacy-notice strong { display: flex; align-items: center; gap: 6px; font-size: 13px; color: var(--ink); }
-.ai-compose .privacy-notice p { margin: 5px 0 0; }
+.ai-compose-footer { margin-top: 14px; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 14px; }
+.privacy-notice { flex: 1 1 100%; min-width: 0; padding: 12px 14px; border-radius: 10px; background: var(--canvas); font-size: 12px; line-height: 1.6; color: var(--muted); }
+.privacy-notice strong { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; color: var(--body-text); }
+.privacy-notice .endpoint { float: right; max-width: 100%; text-align: right; }
+.privacy-notice .endpoint[open] { float: none; text-align: left; }
+.ai-compose .privacy-notice p { margin: 3px 0 0; }
 .analysis-consent { flex: 1 1 190px; display: flex; align-items: flex-start; gap: 8px; color: var(--muted); font-size: 12px; line-height: 1.7; cursor: pointer; }
 .analysis-consent input { margin: 4px 0 0; flex-shrink: 0; }
 .analysis-actions { display: flex; flex: 0 0 auto; margin-left: auto; justify-content: flex-end; gap: 8px; }
 .consent button, .video-missing .relink-recovery, .analysis-actions .generate-notes { background: var(--accent); border-color: var(--accent); color: white; padding: 9px 20px; font-size: 13px; font-weight: 500; }
 .consent button:hover:not(:disabled), .video-missing .relink-recovery:hover:not(:disabled), .analysis-actions .generate-notes:hover:not(:disabled) { background: var(--accent-hover); }
-.analysis-actions .cancel-analysis { background: transparent; color: var(--muted); font-size: 13px; }
+.analysis-actions .cancel-analysis { background: var(--surface); color: var(--body-text); font-size: 13px; }
 .ai-compose summary:focus-visible, .ai-compose input:focus-visible, .ai-compose button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 button.relink-button { display: inline-flex; align-items: center; gap: 5px; padding: 5px 7px; border: 0; background: transparent; color: var(--caption); font-size: 12px; line-height: 18px; }
