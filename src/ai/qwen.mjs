@@ -147,7 +147,7 @@ export async function askAboutRecording({ apiKey, baseUrl, model, context, histo
 
 export async function checkConnection(apiKey, baseUrl, model) {
   let catalog;
-  try { catalog = await createQwenClient(apiKey, baseUrl).models.list(); }
+  try { catalog = await createQwenClient(apiKey, baseUrl).models.list({ timeout: 15000 }); }
   catch (error) { throw sdkError(error); }
   if (!Array.isArray(catalog.data)) throw new Error('模型目录格式无效，请检查百炼服务地址。');
   if (!catalog.data.some(item => item.id === model)) throw new Error('Key 可连接，但模型目录中没有所选模型，请核对模型开通状态及地域。');

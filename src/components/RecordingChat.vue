@@ -89,7 +89,7 @@
         </div>
       </form>
       <div class="composer-note">
-        <span v-if="!hasKey">请先在设置中配置百炼。</span>
+        <button v-if="!hasKey" class="connect" @click="$emit('setup')">连接通义千问，开启文字和语音对话 →</button>
         <span v-else-if="!hasContext">勾选视频正文后即可提问。</span>
         <template v-else>
           <span>{{ getVoicePosition ? '文字和麦克风音频发送至百炼，语音转写保存在本机' : '发送文本到百炼' }}，可能产生费用</span>
@@ -101,6 +101,7 @@
 </template>
 
 <script setup>
+defineEmits(['setup']);
 import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue';
 import ChatReply from './ChatReply.vue';
 import VideoVoiceChat from './VideoVoiceChat.vue';
@@ -271,6 +272,8 @@ defineExpose({ focusQuestion, canLeave: () => !pendingQuestion.value, stopVoice 
 </script>
 
 <style scoped>
+.composer-note .connect { padding: 0; background: none; border: none; color: var(--accent); cursor: pointer; font: inherit; }
+.connect:hover { text-decoration: underline; }
 .chat-view {
   --chat-ink: var(--ink);
   --chat-muted: #525252;

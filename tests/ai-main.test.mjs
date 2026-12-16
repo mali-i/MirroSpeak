@@ -56,6 +56,9 @@ test('IPC lifecycle: private key, report versions, edits, relocation, and provid
     assert.equal((await invoke('settings')).data.hasKey, false);
     assert.equal((await invoke('settings')).data.baseUrl, '');
     assert.equal((await invoke('test')).success, false);
+    assert.equal((await invoke('open-key-console', { url: 'https://example.com' })).success, true);
+    assert.equal(globalThis.__aiTest.openedUrl, 'https://bailian.console.aliyun.com/cn-beijing/model/settings/api-key');
+    globalThis.fetch = async () => Response.json({ data: [{ id: 'qwen3.8-omni-flash' }] });
     assert.equal((await invoke('configure', { apiKey: 'private-key', model: 'qwen3.8-omni-flash', baseUrl: 'https://workspace.example/compatible-mode/v1' })).success, true);
     assert.equal(JSON.stringify((await invoke('settings')).data).includes('private-key'), false);
     assert.equal(globalThis.__aiTest.values.encryptedKey.includes('private-key'), false);
@@ -171,6 +174,14 @@ test('IPC lifecycle: private key, report versions, edits, relocation, and provid
     assert.deepEqual(globalThis.__aiTest.urls, [draft.baseUrl + '/models']);
     assert.deepEqual((await invoke('settings')).data, previousSettings);
     assert.equal(globalThis.__aiTest.values.encryptedKey, previousKey);
+    const workingFetch = globalThis.fetch;
+    for (const response of [new Response(null, { status: 401 }), Response.json({ data: [] })]) {
+      globalThis.fetch = async () => response;
+      assert.equal((await invoke('configure', { ...draft, apiKey: 'invalid' })).success, false);
+      assert.deepEqual((await invoke('settings')).data, previousSettings);
+      assert.equal(globalThis.__aiTest.values.encryptedKey, previousKey);
+    }
+    globalThis.fetch = workingFetch;
     const configured = await invoke('configure', { model: 'qwen3.8-omni-flash', baseUrl: 'https://new.example/compatible-mode/v1/', apiKey: 'new-key' });
     assert.equal(configured.data.baseUrl, 'https://new.example/compatible-mode/v1');
     globalThis.__aiTest.urls = [];

@@ -55,37 +55,43 @@
             <div v-if="recoverable" class="consent"><strong>上次分析尚未完成</strong><p>重新解析已保存的结果，无需上传或再次调用模型。</p><button :disabled="busy || recovering || subtitleDraft !== null" @click="recover">{{ recovering ? '正在恢复…' : '恢复分析结果' }}</button></div>
             <p v-if="subtitleDraft !== null" class="input-issue">请先返回正文保存或取消编辑，再重新分析。</p>
             <AnalysisProgress v-if="task && task.status !== 'complete'" :task="task" />
-            <div v-if="previewPlan" class="model-name">分析模型 <strong>{{ previewPlan.model }}</strong></div>
-            <p v-if="!previewPlan || !savedAISettings?.hasKey" class="setup-hint" role="status">{{ settingsError || '请先在设置中配置模型和 API Key。' }}</p>
-            <template v-if="record && !record.missing">
-              <p class="input-summary">
-                {{ limitIssue ? '超出分析限制' : videoUrl.trim() ? '通过链接读取' : linkRequired ? '需要视频链接' : compress ? '自动压缩后提交' : '原视频直传' }}
-                <span v-if="record.sizeBytes != null"> · {{ (record.sizeBytes / 1e6).toFixed(2) }} MB</span>
-                <span v-if="duration"> · {{ time(duration * 1000) }}</span>
-                <SettingsHelp label="视频限制与计费说明">
-                  直传须在 Base64 编码后小于 10 MB。超限时 macOS 会尝试压缩临时副本。填写公网链接可跳过压缩，最大 2 GB。
-                  <template v-if="profile">当前模型最长支持 {{ profile.maxVideoHours }} 小时。</template>
-                  画面和声音分别计费，笔记保存在本机。
-                </SettingsHelp>
-              </p>
-              <p v-if="compress && !limitIssue" class="setup-hint">在本机压缩副本，原片不变。画面和声音细节可能减少，填写链接可保留原始质量。</p>
-              <details v-if="!limitIssue" class="ai-options" :open="linkRequired">
-                <summary>原视频链接<span class="option-state">{{ linkRequired ? '必填' : '可选' }}</span></summary>
-                <div class="option-content">
-                  <input id="analysis-video-url" v-model="videoUrl" type="url" aria-label="原视频链接" :required="linkRequired" :disabled="busy" placeholder="https://…" autocomplete="off" />
-                  <p>模型将读取链接中的视频，请确保与本地原片一致且链接有效。应用不会自动上传到云存储。</p>
-                </div>
-              </details>
-              <p v-if="inputIssue" class="input-issue" role="status">{{ inputIssue }}</p>
-              <p v-if="savedAISettings?.baseUrl" class="endpoint">服务地址：{{ endpoint }}</p>
-            </template>
-            <div v-if="!limitIssue" class="ai-compose-footer">
-              <label class="analysis-consent"><input v-model="consent" type="checkbox" :disabled="busy || recovering || subtitleDraft !== null || !!inputIssue || record?.missing" /><span>{{ videoUrl.trim() || linkRequired ? '同意提交链接，由百炼读取原视频' : compress ? '同意将压缩副本发送至百炼' : '同意将原视频发送至百炼' }}，可能产生费用</span></label>
-              <div class="analysis-actions">
-                <button v-if="busy" class="cancel-analysis" :disabled="cancelRequested" @click="cancel">{{ cancelRequested ? '正在取消…' : '取消' }}</button>
-                <button class="generate-notes" :disabled="busy || recovering || subtitleDraft !== null || loading || !!inputIssue || !record || !previewPlan || !savedAISettings?.hasKey || !consent || !duration || record?.missing" @click="analyze">{{ busy ? '分析中…' : hasMaterial ? '确认重新分析' : '开始分析' }}</button>
-              </div>
+            <div v-if="!loading && (!previewPlan || !savedAISettings?.hasKey)" class="consent">
+              <strong>连接通义千问</strong>
+              <p>{{ settingsError || '使用自己的百炼密钥开启 AI 分析。连接时不会上传视频，录制和回放无需配置。' }}</p>
+              <button @click="setup.open()">{{ savedAISettings?.hasKey ? '管理连接' : '开始配置' }}</button>
             </div>
+            <template v-else-if="previewPlan && savedAISettings?.hasKey">
+              <div class="model-name">分析模型 <strong>{{ previewPlan.model }}</strong></div>
+              <template v-if="record && !record.missing">
+                <p class="input-summary">
+                  {{ limitIssue ? '超出分析限制' : videoUrl.trim() ? '通过链接读取' : linkRequired ? '需要视频链接' : compress ? '自动压缩后提交' : '原视频直传' }}
+                  <span v-if="record.sizeBytes != null"> · {{ (record.sizeBytes / 1e6).toFixed(2) }} MB</span>
+                  <span v-if="duration"> · {{ time(duration * 1000) }}</span>
+                  <SettingsHelp label="视频限制与计费说明">
+                    直传须在 Base64 编码后小于 10 MB。超限时 macOS 会尝试压缩临时副本。填写公网链接可跳过压缩，最大 2 GB。
+                    <template v-if="profile">当前模型最长支持 {{ profile.maxVideoHours }} 小时。</template>
+                    画面和声音分别计费，笔记保存在本机。
+                  </SettingsHelp>
+                </p>
+                <p v-if="compress && !limitIssue" class="setup-hint">在本机压缩副本，原片不变。画面和声音细节可能减少，填写链接可保留原始质量。</p>
+                <details v-if="!limitIssue" class="ai-options" :open="linkRequired">
+                  <summary>原视频链接<span class="option-state">{{ linkRequired ? '必填' : '可选' }}</span></summary>
+                  <div class="option-content">
+                    <input id="analysis-video-url" v-model="videoUrl" type="url" aria-label="原视频链接" :required="linkRequired" :disabled="busy" placeholder="https://…" autocomplete="off" />
+                    <p>模型将读取链接中的视频，请确保与本地原片一致且链接有效。应用不会自动上传到云存储。</p>
+                  </div>
+                </details>
+                <p v-if="inputIssue" class="input-issue" role="status">{{ inputIssue }}</p>
+                <p v-if="savedAISettings?.baseUrl" class="endpoint">服务地址：{{ endpoint }}</p>
+              </template>
+              <div v-if="!limitIssue" class="ai-compose-footer">
+                <label class="analysis-consent"><input v-model="consent" type="checkbox" :disabled="busy || recovering || subtitleDraft !== null || !!inputIssue || record?.missing" /><span>{{ videoUrl.trim() || linkRequired ? '同意提交链接，由百炼读取原视频' : compress ? '同意将压缩副本发送至百炼' : '同意将原视频发送至百炼' }}，可能产生费用</span></label>
+                <div class="analysis-actions">
+                  <button v-if="busy" class="cancel-analysis" :disabled="cancelRequested" @click="cancel">{{ cancelRequested ? '正在取消…' : '取消' }}</button>
+                  <button class="generate-notes" :disabled="busy || recovering || subtitleDraft !== null || loading || !!inputIssue || !record || !previewPlan || !savedAISettings?.hasKey || !consent || !duration || record?.missing" @click="analyze">{{ busy ? '分析中…' : hasMaterial ? '确认重新分析' : '开始分析' }}</button>
+                </div>
+              </div>
+            </template>
           </section>
           <section v-if="originalSubtitle" v-show="activePanel === 'text'" class="report-content video-text" aria-label="视频正文">
             <div class="text-toolbar">
@@ -107,7 +113,7 @@
             </form>
             <p v-else class="prose subtitle-text">{{ originalSubtitle }}</p>
           </section>
-          <RecordingChat :draft-dirty="subtitleDirty" v-if="record && chatOpened" v-show="showChat" ref="chatPanel"
+          <RecordingChat @setup="setup.open()" :draft-dirty="subtitleDirty" v-if="record && chatOpened" v-show="showChat" ref="chatPanel"
             :key="record.id" :active="showChat" :video-id="record.id"
             :report="report" :report-version="reportVersion" :has-subtitle="!!originalSubtitle"
             :has-key="savedAISettings?.hasKey" :get-voice-position="pauseForVoice"
@@ -118,7 +124,7 @@
             </select></label>
             <div class="report-actions">
               <div class="reading-controls" role="group" aria-label="笔记朗读">
-                <button v-if="!readingActive" class="read-full" :disabled="!savedAISettings?.hasKey" title="朗读概览和主题笔记" @click="startReading()">
+                <button v-if="!readingActive" class="read-full" title="朗读概览和主题笔记" @click="startReading()">
                   <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m11 5-6 4H2v6h3l6 4z"/><path d="M15 8a6 6 0 0 1 0 8m3-11a10 10 0 0 1 0 14"/></svg>
                   朗读全文
                 </button>
@@ -157,7 +163,7 @@
                 <h3 v-else>主题笔记</h3>
                 <p class="source-hint">点击时间回看原片，AI 标注的时间可能有偏差。</p>
                 <article v-for="(item, index) in report.notes" :key="index" :id="`topic-${index}`" :class="['topic-entry', { 'reading-current': readingActive && reading.topic === index }]">
-                  <div class="entry-heading"><span class="entry-number">{{ String(index + 1).padStart(2, '0') }}</span><h4>{{ item.title }}</h4><button class="read-topic" :disabled="!savedAISettings?.hasKey" :aria-label="`朗读主题：${item.title}`" :title="`朗读主题：${item.title}`" @click="startReading(index)"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m11 5-6 4H2v6h3l6 4z"/><path d="M15 8a6 6 0 0 1 0 8m3-11a10 10 0 0 1 0 14"/></svg></button></div>
+                  <div class="entry-heading"><span class="entry-number">{{ String(index + 1).padStart(2, '0') }}</span><h4>{{ item.title }}</h4><button class="read-topic" :aria-label="`朗读主题：${item.title}`" :title="`朗读主题：${item.title}`" @click="startReading(index)"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m11 5-6 4H2v6h3l6 4z"/><path d="M15 8a6 6 0 0 1 0 8m3-11a10 10 0 0 1 0 14"/></svg></button></div>
                   <p class="takeaway">{{ item.takeaway }}</p>
                   <div class="source-ranges"><span class="source-label">回看</span><button v-for="(range, n) in item.sources" :key="n" class="timestamp" :disabled="record.missing" @click="seek(range.startMs)">{{ time(range.startMs) }}–{{ time(range.endMs) }}</button></div>
                   <p class="prose">{{ item.text }}</p>
@@ -196,6 +202,7 @@
         </div>
       </div>
     </section>
+    <AISetupDialog ref="setup" @saved="settingsError = ''; status = '已连接通义千问。'" />
   </div>
 </template>
 <script setup>
@@ -205,7 +212,9 @@ import { subtitleText } from '../ai/subtitles.mjs';
 import { createReadingPlayer } from '../tts/playback.mjs';
 import VideoFrame from './VideoFrame.vue';
 import VideoAnnotations from './VideoAnnotations.vue';
+import AISetupDialog from './AISetupDialog.vue';
 import RecordingChat from './RecordingChat.vue';
+const setup = ref(null);
 const currentTime = ref(0), annotationsPanel = ref(null);
 function playbackUpdate(event) {
   const video = event.target;
@@ -275,6 +284,7 @@ const reader = createReadingPlayer({
   update: value => { reading.value = { ...reading.value, error: '', ...value }; },
 });
 function startReading(topic = null) {
+  if (!savedAISettings.value?.hasKey) return setup.value.open();
   if (!report.value) return;
   player.value?.pause();
   reader.start(readingChunks(report.value, topic), { id: record.value.id, reportId: version.value, topic });

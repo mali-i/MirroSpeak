@@ -226,17 +226,29 @@ export function registerAI({ withDirectoryAccess, getDirectoryAccessForPath, fet
     if (!apiKey && !publicSettings().hasKey) throw new Error('请填写 API Key。');
     return { apiKey, model, baseUrl };
   }
-  handle('configure', draft => {
-    if (active || speechTasks.size || chatTasks.size || voiceSessions.size) throw new Error('请等待当前任务结束后再修改配置。');
+  handle('open-key-console', () => shell.openExternal('https://bailian.console.aliyun.com/cn-beijing/model/settings/api-key'));
+  let verifying = false;
+  function ensureIdle() {
+    if (verifying || active || speechTasks.size || chatTasks.size || voiceSessions.size) throw new Error('请等待当前任务结束后再修改配置。');
+  }
+  handle('configure', async draft => {
+    ensureIdle();
     const { apiKey, model, baseUrl } = validateSettings(draft);
     if (!isSecureStorageAvailable(safeStorage)) throw new Error('系统安全存储不可用，无法保存 Key。');
+    verifying = true;
+    try {
+      await checkConnection(apiKey || key(), baseUrl, model);
+    } finally {
+      verifying = false;
+    }
+    ensureIdle();
     const encryptedKey = apiKey ? safeStorage.encryptString(apiKey).toString('base64') : database.get('encryptedKey');
     database.set({ provider: 'qwen-omni', baseUrl, model, encryptedKey });
     database.delete('inputMode');
     return publicSettings();
   });
   handle('forget-key', () => {
-    if (active || speechTasks.size || chatTasks.size || voiceSessions.size) throw new Error('请等待当前任务结束。');
+    ensureIdle();
     database.delete('encryptedKey');
     return publicSettings();
   });
