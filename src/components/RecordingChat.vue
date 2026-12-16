@@ -5,12 +5,11 @@
         <p v-if="loading && !turns.length" class="chat-empty" role="status">正在加载视频会话…</p>
         <div v-else-if="loadError && !turns.length" class="chat-empty">
           <p role="alert">{{ loadError }}</p>
-          <button type="button" class="prepare-video" @click="loadVideoChat">重新加载</button>
+          <button type="button" class="quiet" @click="loadVideoChat">重新加载</button>
         </div>
         <div v-else-if="!turns.length && !pendingQuestion && !voiceDrafts.length" class="chat-empty">
           <span class="assistant-mark" aria-hidden="true">✦</span>
           <h3>想了解这段视频的什么内容？</h3>
-          <button v-if="canPrepare && !hasVideoMaterial" type="button" class="prepare-video" @click="$emit('prepare')">生成视频笔记</button>
           <div v-if="!voiceActive" class="suggestions">
             <button v-for="suggestion in suggestions" :key="suggestion.label" type="button"
               :disabled="!!question.trim() || !!busy" @click="useSuggestion(suggestion.prompt)">
@@ -33,7 +32,7 @@
                   <summary>本轮引用</summary>
                   <ul>
                     <li v-for="source in turn.sources.reports" :key="source.reportId">{{ source.name }} · {{ source.title }}</li>
-                    <li v-for="source in turn.sources.subtitles" :key="source.videoId">原字幕 · {{ source.name }}</li>
+                    <li v-for="source in turn.sources.subtitles" :key="source.videoId">视频正文 · {{ source.name }}</li>
                   </ul>
                 </details>
               </div>
@@ -75,7 +74,7 @@
           <div v-show="!voiceActive" class="context" aria-label="本轮上下文">
             <span v-if="report" class="context-chip" :title="report.title">笔记{{ reportVersion ? ` v${reportVersion}` : '' }} · {{ report.title }}</span>
             <label v-if="hasSubtitle" class="context-chip subtitle-toggle">
-              <input v-model="currentSubtitle" type="checkbox" :disabled="busy" /> 当前视频原字幕
+              <input v-model="currentSubtitle" type="checkbox" :disabled="busy" /> {{ draftDirty ? '已保存的正文' : '视频正文' }}
             </label>
           </div>
           <VideoVoiceChat v-if="getVoicePosition" ref="voiceControl" :video-id="videoId" :report-id="report?.id"
@@ -91,7 +90,7 @@
       </form>
       <div class="composer-note">
         <span v-if="!hasKey">请先在设置中配置百炼。</span>
-        <span v-else-if="!hasContext">请为当前视频生成笔记或选用原字幕。</span>
+        <span v-else-if="!hasContext">勾选视频正文后即可提问。</span>
         <template v-else>
           <span>{{ getVoicePosition ? '文字和麦克风音频发送至百炼，语音转写保存在本机' : '发送文本到百炼' }}，可能产生费用</span>
           <span v-if="!voiceActive" class="shortcut">Enter 发送 · Shift + Enter 换行</span>
@@ -113,10 +112,10 @@ const props = defineProps({
   hasSubtitle: Boolean,
   hasKey: Boolean,
   active: Boolean,
-  canPrepare: Boolean,
+  draftDirty: Boolean,
   getVoicePosition: Function,
 });
-defineEmits(['prepare']);
+
 const turns = ref([]);
 const loading = ref(false);
 const loadError = ref('');
@@ -130,7 +129,7 @@ const cancelling = ref(false);
 const showLatest = ref(false);
 const copiedTurn = ref('');
 const voiceControl = ref(null), voiceActive = ref(false), voiceFeedback = ref(null), voiceDrafts = ref([]);
-const hasVideoMaterial = computed(() => !!(props.report || props.hasSubtitle));
+
 const hasContext = computed(() => !!(props.report || (props.hasSubtitle && currentSubtitle.value)));
 const busy = computed(() => loading.value || !!pendingQuestion.value || voiceActive.value);
 const canSend = computed(() => !busy.value && !loadError.value && props.hasKey && hasContext.value && !!question.value.trim());
@@ -264,7 +263,11 @@ async function copyReply(turn) {
 onBeforeUnmount(() => {
   if (pendingQuestion.value) call('video-chat-cancel', { videoId: props.videoId }).catch(() => {});
 });
-defineExpose({ canLeave: () => !pendingQuestion.value, stopVoice });
+function focusQuestion(topic) {
+  if (topic && !question.value && !pendingQuestion.value) question.value = `请结合视频解释「${topic}」的核心观点和依据。`;
+  questionInput.value?.focus();
+}
+defineExpose({ focusQuestion, canLeave: () => !pendingQuestion.value, stopVoice });
 </script>
 
 <style scoped>
@@ -289,7 +292,6 @@ defineExpose({ canLeave: () => !pendingQuestion.value, stopVoice });
 .voice-feedback { margin: 0 0 6px; color: var(--chat-muted); font-size: 12px; }
 .chat-form.chat-form-live { border-color: #bfd6c8; background: #f7faf8; }
 .composer-toolbar, .composer-note { justify-content: space-between; }
-.prepare-video { margin: 0 0 12px; padding: 6px 10px; border: 1px solid var(--chat-line); border-radius: 7px; background: var(--chat-tint); }
 .chat-view, .transcript-frame, .transcript { flex: 1; min-height: 0; min-width: 0; }
 .chat-view { display: flex; flex-direction: column; }
 .transcript-frame { position: relative; display: flex; }
