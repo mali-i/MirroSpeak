@@ -6,7 +6,7 @@ import path from 'node:path';
 import { analyze, checkConnection, request } from '../src/ai/qwen.mjs';
 const baseUrl = 'https://workspace.cn-beijing.maas.aliyuncs.com/compatible-mode/v1';
 const segment = { title: '内容', text: '我还不确定。', takeaway: '核心意思', type: '观点', sources: [{ startSeconds: 0, endSeconds: 5 }] };
-const report = { title: '笔记', summary: '摘要', schemaVersion: 2, originalSubtitle: '我、我暂时还没定。\n再看看。', uncertainties: [], materials: [], notes: [segment] };
+const report = { title: '笔记', summary: '摘要', schemaVersion: 2, originalSubtitle: '我暂时还没定。\n再看看。', uncertainties: [], materials: [], notes: [segment] };
 function reply(text = JSON.stringify(report), finish = 'stop') {
   return new Response(`data: ${JSON.stringify({ choices: [{ index: 0, delta: { content: text }, finish_reason: finish }] })}\n\ndata: ${JSON.stringify({ choices: [], usage: { total_tokens: 100 } })}\n\ndata: [DONE]\n\n`, { headers: { 'Content-Type': 'text/event-stream' } });
 }
@@ -30,7 +30,10 @@ test('Qwen SDK submits complete local video with text output and retains usage',
     assert.equal(content[0].video_url.url, 'data:video/mp4;base64,' + Buffer.from('video-and-audio').toString('base64'));
     const prompt = content[1].text;
     assert.match(prompt, /综合画面和声音/);
-    assert.match(prompt, /originalSubtitle.*按音轨逐字转写/);
+    assert.match(prompt, /将用户在视频日志中的口述整理成一篇连贯、易读的正文，写入 originalSubtitle 字段/);
+    assert.match(prompt, /以视频音轨中的用户口述为依据/);
+    assert.match(prompt, /如果视频中没有用户口述，返回空字符串/);
+    assert.doesNotMatch(prompt, /字幕/);
     return reply();
   };
   try {
