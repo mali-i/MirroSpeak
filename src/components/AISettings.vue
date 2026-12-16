@@ -106,20 +106,24 @@ onMounted(loadSettings);
 </script>
 
 <style scoped>
-.ai-settings { margin-top: 24px; color: #233d34; }
+.ai-settings { margin-top: 24px; color: var(--ink); }
 header, .actions { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; }
 header { justify-content: space-between; }
 h3 { margin: 0; font-size: 17px; font-weight: 600; }
-.badge { padding: 4px 9px; font-size: 12px; border-radius: 12px; color: #64748b; background: #f1f5f9; }
-.active { color: #216948; background: #e8f5ed; }
-p { margin: 6px 0 0; line-height: 1.6; font-size: 13px; color: #64748b; }
+.badge { padding: 4px 9px; font-size: 12px; border-radius: 12px; color: var(--muted); background: var(--subtle); }
+.active { color: var(--accent); background: var(--accent-soft); }
+p { margin: 6px 0 0; line-height: 1.6; font-size: 13px; color: var(--muted); }
 .field { margin: 15px 0; font-size: 14px; }
 label { font-weight: 600; }
-input, select { display: block; box-sizing: border-box; width: 100%; padding: 10px; margin-top: 6px; border: 1px solid #cbd5e1; border-radius: 7px; background: white; }
-input:focus, select:focus { outline: 2px solid #25815a; }
-button { padding: 9px 14px; border: 0; border-radius: 7px; background: #e2eee8; cursor: pointer; font-size: 14px; }
-.primary { background: #216948; color: white; }
+input, select { display: block; box-sizing: border-box; width: 100%; padding: 10px; margin-top: 6px; border: 1px solid var(--field-border); border-radius: 7px; background: white; }
+input:focus, select:focus { outline: 2px solid var(--accent); }
+button { padding: 9px 14px; border: 0; border-radius: 7px; background: var(--accent-soft); color: var(--accent-hover); cursor: pointer; font-size: 14px; }
+.actions button:hover:not(:disabled) { background: var(--accent-border); }
+.actions .primary:hover:not(:disabled) { background: var(--accent-hover); }
+.actions .delete:hover:not(:disabled) { background: var(--danger-soft); }
+.primary { background: var(--accent); color: white; }
 .delete { margin-left: auto; background: transparent; }
-.delete, .error, [role="alert"] { color: #ad3424; }
+.delete, .error, [role="alert"] { color: var(--danger); }
 button:disabled { opacity: .5; cursor: default; }
+.primary:disabled { background: var(--line); border-color: transparent; color: var(--muted); opacity: 1; cursor: not-allowed; }
 </style>

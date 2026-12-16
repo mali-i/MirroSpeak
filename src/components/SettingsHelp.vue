@@ -12,15 +12,15 @@ const id = useId();
 <style scoped>
 .help {
   width: 17px; height: 17px; padding: 0; margin-left: 6px; vertical-align: middle;
-  border: 1px solid #a1b3ad; border-radius: 50%; color: #46685b; background: white;
+  border: 1px solid var(--field-border); border-radius: 50%; color: var(--accent); background: white;
   font: 600 12px/15px system-ui; cursor: pointer;
 }
-.help:hover, .help:focus-visible { background: #e4f3eb; border-color: #25815a; }
+.help:hover, .help:focus-visible { background: var(--accent-soft); border-color: var(--accent); }
 .tip {
   position: fixed; inset: auto; margin: 8px 0; position-area: bottom span-right;
   position-try-fallbacks: flip-block, flip-inline, flip-block flip-inline;
   width: min(300px, 70vw); padding: 12px 14px; border: 0; border-radius: 10px;
-  color: #fff; background: #203d34; box-shadow: 0 6px 20px #142e2526;
+  color: var(--surface); background: var(--ink); box-shadow: 0 6px 20px #0002;
   font: 400 13px/1.7 system-ui; text-align: left;
 }
 </style>

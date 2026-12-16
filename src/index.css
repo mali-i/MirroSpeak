@@ -1,3 +1,34 @@
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
+
+:root {
+  --accent: #0968b5;
+  --accent-hover: #063f81;
+  --accent-soft: #eef7ff;
+  --accent-border: #b3d6f4;
+  --canvas: #f8f8f8;
+  --surface: #fff;
+  --subtle: #f3f3f3;
+  --line: #e8e8e8;
+  --field-border: #d6d6d6;
+  --ink: #242424;
+  --body-text: #383838;
+  --muted: #666;
+  --caption: #737373;
+  --danger: #b42318;
+  --danger-hover: #901e16;
+  --danger-soft: #fff1f0;
+  --danger-border: #f5c6c1;
+  accent-color: var(--accent);
+}
+
+:where(button, a, summary, select, input, textarea):focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+::selection {
+  color: var(--ink);
+  background: var(--accent-border);
+}

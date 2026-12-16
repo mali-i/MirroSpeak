@@ -47,29 +47,29 @@ const content = computed(() => DOMPurify.sanitize(marked.parse(props.text, { bre
 .chat-reply :deep(li > :is(ol, ul)) { margin-top: .2em; }
 .chat-reply :deep(blockquote) {
   padding: .15em .7em;
-  border-inline-start: 3px solid #b9cfc1;
-  color: #496055;
+  border-inline-start: 3px solid #ccc;
+  color: #525252;
 }
 .chat-reply :deep(blockquote > :last-child) { margin-bottom: 0; }
 
 .chat-reply :deep(code) {
   padding: .1em .24em;
   border-radius: 4px;
-  background: #edf3ef;
+  background: var(--subtle);
   font-size: .92em;
 }
 .chat-reply :deep(pre) {
   overflow-x: auto;
   padding: 10px 12px;
-  border: 1px solid #e3ebe5;
+  border: 1px solid var(--line);
   border-radius: 8px;
-  background: #f6f8f6;
+  background: var(--canvas);
   line-height: 1.65;
   white-space: pre;
 }
 .chat-reply :deep(pre code) { padding: 0; background: transparent; overflow-wrap: normal; }
-.chat-reply :deep(hr) { border: 0; border-top: 1px solid #e3ebe5; }
+.chat-reply :deep(hr) { border: 0; border-top: 1px solid var(--line); }
 .chat-reply :deep(table) { display: block; max-width: 100%; overflow-x: auto; border-collapse: collapse; }
-.chat-reply :deep(:is(th, td)) { min-width: 65px; padding: 5px 8px; border: 1px solid #e3ebe5; }
-.chat-reply :deep(th) { background: #f6f8f6; text-align: start; font-weight: 650; }
+.chat-reply :deep(:is(th, td)) { min-width: 65px; padding: 5px 8px; border: 1px solid var(--line); }
+.chat-reply :deep(th) { background: var(--canvas); text-align: start; font-weight: 650; }
 </style>

@@ -14,4 +14,4 @@ function capture(event) {
   catch { failed.value = true; }
 }
 </script>
-<style scoped>img, video { width: 100%; aspect-ratio: 16/9; object-fit: contain; background: #0f172a; border-radius: 6px; } span { font-size: 12px; color: #94a3b8; }</style>
+<style scoped>img, video { width: 100%; aspect-ratio: 16/9; object-fit: contain; background: #171717; border-radius: 6px; } span { font-size: 12px; color: var(--caption); }</style>

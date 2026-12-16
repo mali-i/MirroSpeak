@@ -24,7 +24,7 @@
       <div class="main-layout">
         <div class="video-container">
           <video ref="videoPreview" autoplay muted playsinline></video>
-          <div v-if="isRecording" class="recording-indicator">🔴 Recording</div>
+          <div v-if="isRecording" class="recording-indicator">● Recording</div>
           <div v-if="statusMessage" class="status-message" :class="statusType">{{ statusMessage }}</div>
         </div>
         <OutlinePanel
@@ -41,7 +41,7 @@
           :disabled="!stream" 
           class="btn-start"
         >
-          <span class="btn-icon">🎥</span>
+          <span class="btn-icon">●</span>
           Start Recording
         </button>
         <button 
@@ -49,7 +49,7 @@
           @click="stopRecording" 
           class="btn-stop"
         >
-          <span class="btn-icon">⏹</span>
+          <span class="btn-icon">■</span>
           Stop Recording
         </button>
       </div>
@@ -194,7 +194,7 @@ const startRecording = () => {
       });
       
       if (result.success) {
-        showStatus('Video saved successfully! ✅', 'success', 3000);
+        showStatus('Video saved successfully!', 'success', 3000);
         emit('video-saved');
       } else {
         showStatus(`Failed to save video: ${result.error}`, 'error', 5000);
@@ -290,12 +290,12 @@ onUnmounted(() => {
 .recorder-title {
   font-size: 1.25rem;
   font-weight: 700;
-  color: #2c3e50;
+  color: var(--ink);
 }
 
 .recorder-path {
   font-size: 0.85rem;
-  color: #7f8c8d;
+  color: var(--muted);
   font-family: monospace;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -330,7 +330,7 @@ onUnmounted(() => {
   height: 2px;
   margin-left: 5px;
   border-radius: 999px;
-  background: #64748b;
+  background: var(--muted);
 }
 
 .outline-icon i::before {
@@ -341,11 +341,15 @@ onUnmounted(() => {
   width: 2px;
   height: 2px;
   border-radius: 50%;
-  background: #64748b;
+  background: var(--muted);
 }
 
-.btn-outline-toggle:hover {
-  background: #e2e8f0;
+.btn-outline-toggle[aria-expanded="true"] .outline-icon i,
+.btn-outline-toggle[aria-expanded="true"] .outline-icon i::before { background: var(--accent); }
+
+.btn-outline-toggle:hover,
+.btn-outline-toggle[aria-expanded="true"] {
+  background: var(--accent-soft);
 }
 
 .main-layout {
@@ -377,20 +381,20 @@ onUnmounted(() => {
 .selector-group label {
   font-size: 12px;
   font-weight: 600;
-  color: #666;
+  color: var(--muted);
 }
 
 .selector-group select {
   padding: 8px;
   border-radius: 6px;
-  border: 1px solid #ddd;
+  border: 1px solid var(--field-border);
   background: white;
   font-size: 14px;
   outline: none;
 }
 
 .selector-group select:disabled {
-  background: #f5f5f5;
+  background: var(--subtle);
   color: #999;
   cursor: not-allowed;
 }
@@ -398,7 +402,7 @@ onUnmounted(() => {
 .btn-refresh {
   align-self: flex-end;
   padding: 8px 12px;
-  border: 1px solid #ddd;
+  border: 1px solid var(--field-border);
   background: white;
   border-radius: 6px;
   cursor: pointer;
@@ -408,7 +412,7 @@ onUnmounted(() => {
 }
 
 .btn-refresh:hover {
-  background: #f0f0f0;
+  background: var(--subtle);
 }
 
 .btn-refresh.spinning {
@@ -444,7 +448,7 @@ onUnmounted(() => {
   flex-basis: auto;
   border-right: none;
   border-radius: 8px 0 0 8px;
-  box-shadow: -8px 0 24px rgba(15, 23, 42, 0.14);
+  box-shadow: -8px 0 24px rgba(0, 0, 0, 0.12);
   animation: outlineSlideIn 0.2s ease-out;
 }
 
@@ -470,7 +474,7 @@ video {
   top: 10px;
   right: 10px;
   color: white;
-  background: rgba(255, 0, 0, 0.7);
+  background: var(--danger);
   padding: 5px 10px;
   border-radius: 4px;
   font-weight: bold;
@@ -497,17 +501,17 @@ video {
 }
 
 .status-message.info {
-  background: rgba(52, 152, 219, 0.9);
+  background: var(--accent);
   color: white;
 }
 
 .status-message.success {
-  background: rgba(46, 204, 113, 0.9);
+  background: var(--accent-hover);
   color: white;
 }
 
 .status-message.error {
-  background: rgba(231, 76, 60, 0.9);
+  background: var(--danger);
   color: white;
 }
 
@@ -543,38 +547,16 @@ video {
   box-shadow: 0 2px 8px rgba(0, 0, 0, 0.1);
 }
 
-.btn-start {
-  background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
-}
-
-.btn-start:hover:not(:disabled) {
-  transform: translateY(-2px);
-  box-shadow: 0 4px 12px rgba(102, 126, 234, 0.4);
-}
-
-.btn-stop {
-  background: linear-gradient(135deg, #f093fb 0%, #f5576c 100%);
-  animation: pulse 2s infinite;
-}
-
-.btn-stop:hover {
-  transform: translateY(-2px);
-  box-shadow: 0 4px 12px rgba(245, 87, 108, 0.4);
-}
-
-@keyframes pulse {
-  0%, 100% {
-    box-shadow: 0 2px 8px rgba(245, 87, 108, 0.3);
-  }
-  50% {
-    box-shadow: 0 2px 16px rgba(245, 87, 108, 0.6);
-  }
-}
+.btn-start { background: var(--accent); }
+.btn-start:hover:not(:disabled) { background: var(--accent-hover); }
+.btn-stop { background: var(--danger); }
+.btn-stop:hover { background: var(--danger-hover); }
 
 .controls button:disabled {
-  background: #ccc;
+  background: var(--line);
+  color: var(--muted);
+  box-shadow: none;
   cursor: not-allowed;
-  opacity: 0.6;
 }
 
 .btn-icon {

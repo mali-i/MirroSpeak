@@ -581,16 +581,16 @@ defineExpose({ refresh: loadVideos });
 .gallery-title {
   font-size: 1.25rem;
   font-weight: 700;
-  color: #2c3e50;
+  color: var(--ink);
 }
 
 .view-switcher {
   display: flex;
   flex-shrink: 0;
   padding: 3px;
-  border: 1px solid #dce3e9;
+  border: 1px solid var(--field-border);
   border-radius: 7px;
-  background: #edf2f7;
+  background: var(--subtle);
 }
 
 .view-switcher button {
@@ -598,19 +598,19 @@ defineExpose({ refresh: loadVideos });
   border: none;
   border-radius: 5px;
   background: transparent;
-  color: #64748b;
+  color: var(--muted);
   font-weight: 600;
   cursor: pointer;
 }
 
 .view-switcher button.active {
   background: white;
-  color: #2c3e50;
+  color: var(--accent);
   box-shadow: 0 1px 3px rgba(0, 0, 0, 0.1);
 }
 
 .no-videos {
-    color: #666;
+    color: var(--muted);
     font-style: italic;
     text-align: center;
     margin: 40px 0;
@@ -663,7 +663,7 @@ defineExpose({ refresh: loadVideos });
 }
 
 .calendar-sidebar-header span {
-    color: #8a949d;
+    color: var(--caption);
     font-size: 0.7rem;
 }
 
@@ -675,14 +675,14 @@ defineExpose({ refresh: loadVideos });
     border: none;
     border-radius: 5px;
     background: transparent;
-    color: #697784;
+    color: var(--muted);
     font-size: 1.3rem;
     line-height: 1;
     cursor: pointer;
 }
 
 .calendar-sidebar-header > button:hover {
-    background: #edf2f7;
+    background: var(--subtle);
 }
 
 .calendar-sidebar-list {
@@ -693,14 +693,14 @@ defineExpose({ refresh: loadVideos });
 
 .calendar-sidebar-empty {
     padding: 28px 12px;
-    color: #8a949d;
+    color: var(--caption);
     font-size: 0.85rem;
     text-align: center;
 }
 
 .sidebar-video-item {
     overflow: hidden;
-    border: 1px solid #e5e9ed;
+    border: 1px solid var(--line);
     border-radius: 8px;
     background: white;
 }
@@ -718,7 +718,7 @@ defineExpose({ refresh: loadVideos });
 }
 
 .sidebar-video-thumbnail:focus-visible {
-    outline: 3px solid #42b983;
+    outline: 3px solid var(--accent);
     outline-offset: -3px;
 }
 
@@ -751,7 +751,7 @@ defineExpose({ refresh: loadVideos });
     position: sticky;
     top: 0;
     z-index: 5;
-    background: #f5f7fa;
+    background: var(--canvas);
 }
 
 .calendar-month-sticky::before {
@@ -761,17 +761,17 @@ defineExpose({ refresh: loadVideos });
     bottom: 100%;
     left: 0;
     height: 30px;
-    background: #f5f7fa;
+    background: var(--canvas);
     pointer-events: none;
 }
 
 .calendar-month-title {
     margin: 0 0 10px;
     padding: 11px 16px;
-    border-left: 4px solid #42b983;
+    border-left: 4px solid var(--accent);
     border-radius: 6px;
-    background: #e9eef2;
-    color: #34495e;
+    background: var(--subtle);
+    color: var(--body-text);
     font-size: 1rem;
     font-weight: 700;
 }
@@ -784,9 +784,9 @@ defineExpose({ refresh: loadVideos });
 
 .calendar-weekdays span {
     padding: 9px 6px;
-    border-top: 1px solid #e5e9ed;
-    color: #7f8c8d;
-    background: #fff;
+    border-top: 1px solid var(--line);
+    color: var(--muted);
+    background: var(--surface);
     font-size: 0.75rem;
     font-weight: 700;
     text-align: center;
@@ -794,18 +794,18 @@ defineExpose({ refresh: loadVideos });
 }
 
 .calendar-weekdays span:first-child {
-    border-left: 1px solid #e5e9ed;
+    border-left: 1px solid var(--line);
     border-top-left-radius: 7px;
 }
 
 .calendar-weekdays span:last-child {
-    border-right: 1px solid #e5e9ed;
+    border-right: 1px solid var(--line);
     border-top-right-radius: 7px;
 }
 
 .calendar-grid {
     overflow: hidden;
-    border-left: 1px solid #e5e9ed;
+    border-left: 1px solid var(--line);
     border-radius: 0 0 7px 7px;
     box-shadow: 0 2px 6px rgba(0, 0, 0, 0.035);
 }
@@ -814,26 +814,26 @@ defineExpose({ refresh: loadVideos });
     position: relative;
     min-width: 0;
     min-height: 126px;
-    border-right: 1px solid #e5e9ed;
-    border-bottom: 1px solid #e5e9ed;
+    border-right: 1px solid var(--line);
+    border-bottom: 1px solid var(--line);
     background: white;
-    color: #34495e;
+    color: var(--body-text);
     overflow: hidden;
 }
 
 .calendar-day-select:hover {
-    background: #f5faf8;
+    background: var(--accent-soft);
 }
 
 .calendar-day.placeholder {
-    background: #fafbfc;
+    background: var(--canvas);
     cursor: default;
 }
 
 .calendar-day.selected {
     z-index: 1;
-    background: #eaf8f2;
-    box-shadow: inset 0 0 0 2px #42b983;
+    background: var(--accent-soft);
+    box-shadow: inset 0 0 0 2px var(--accent);
 }
 
 .calendar-day-select {
@@ -863,7 +863,7 @@ defineExpose({ refresh: loadVideos });
 }
 
 .calendar-day.today .calendar-day-number {
-    background: #42b983;
+    background: var(--accent);
     color: white;
 }
 
@@ -871,8 +871,8 @@ defineExpose({ refresh: loadVideos });
     padding: 4px 6px;
     overflow: hidden;
     border-radius: 4px;
-    background: #edf8f3;
-    color: #27845f;
+    background: var(--accent-soft);
+    color: var(--accent-hover);
     font-size: 0.72rem;
     font-weight: 600;
     text-overflow: ellipsis;
@@ -898,12 +898,12 @@ defineExpose({ refresh: loadVideos });
     overflow: hidden;
     border: none;
     border-radius: 5px;
-    background: #1f2933;
+    background: #171717;
     cursor: pointer;
 }
 
 .calendar-thumbnail:focus-visible {
-    outline: 2px solid #42b983;
+    outline: 2px solid var(--accent);
     outline-offset: -2px;
 }
 
@@ -1012,8 +1012,8 @@ defineExpose({ refresh: loadVideos });
 }
 
 .video-item {
-    background: #fff;
-    border: 1px solid #eee;
+    background: var(--surface);
+    border: 1px solid var(--line);
     border-radius: 8px;
     overflow: hidden;
     transition: transform 0.2s, box-shadow 0.2s;
@@ -1033,7 +1033,7 @@ defineExpose({ refresh: loadVideos });
     cursor: pointer;
 }
 .video-thumbnail:focus-visible {
-    outline: 3px solid #42b983;
+    outline: 3px solid var(--accent);
     outline-offset: -3px;
 }
 .video-thumbnail video,
@@ -1069,7 +1069,7 @@ defineExpose({ refresh: loadVideos });
 .rename-input {
     min-width: 0;
     padding: 4px 6px;
-    border: 1px solid #42b983;
+    border: 1px solid var(--accent);
     border-radius: 4px;
     font: inherit;
 }
@@ -1083,10 +1083,13 @@ defineExpose({ refresh: loadVideos });
     cursor: pointer;
 }
 .rename-confirm {
-    background: #42b983;
+    background: var(--accent);
 }
+.rename-confirm:hover:not(:disabled) { background: var(--accent-hover); }
+
 .rename-cancel {
-    background: #7f8c8d;
+    color: var(--body-text);
+    background: var(--subtle);
 }
 .rename-confirm:disabled,
 .rename-cancel:disabled {
@@ -1095,7 +1098,7 @@ defineExpose({ refresh: loadVideos });
 }
 .video-date {
     font-size: 0.8em;
-    color: #888;
+    color: var(--caption);
 }
 .video-date-row {
     position: relative;
@@ -1115,7 +1118,7 @@ defineExpose({ refresh: loadVideos });
     border: none;
     border-radius: 5px;
     background: transparent;
-    color: #697784;
+    color: var(--muted);
     font-size: 1rem;
     font-weight: 700;
     line-height: 1;
@@ -1123,8 +1126,8 @@ defineExpose({ refresh: loadVideos });
 }
 .more-btn:hover,
 .more-btn[aria-expanded="true"] {
-    background: #edf2f7;
-    color: #2c3e50;
+    background: var(--subtle);
+    color: var(--ink);
 }
 .video-menu-popover {
     position: absolute;
@@ -1134,7 +1137,7 @@ defineExpose({ refresh: loadVideos });
     min-width: 110px;
     padding: 4px;
     background: white;
-    border: 1px solid #e2e8f0;
+    border: 1px solid var(--line);
     border-radius: 6px;
     box-shadow: 0 6px 18px rgba(0, 0, 0, 0.14);
 }
@@ -1144,20 +1147,21 @@ defineExpose({ refresh: loadVideos });
     border: none;
     border-radius: 4px;
     background: transparent;
-    color: #2c3e50;
+    color: var(--ink);
     text-align: left;
     cursor: pointer;
 }
 .video-menu-popover button:hover {
-    background: #edf2f7;
+    background: var(--accent-soft);
+    color: var(--accent);
 }
 
 .video-menu-popover .delete-menu-item {
-    color: #c0392b;
+    color: var(--danger);
 }
 
 .video-menu-popover .delete-menu-item:hover {
-    background: #fdf0ee;
+    background: var(--danger-soft);
 }
 
 .video-menu-popover button:disabled {
@@ -1187,13 +1191,13 @@ defineExpose({ refresh: loadVideos });
 .trash-confirm-dialog h2 {
     margin: 0 0 12px;
     overflow-wrap: anywhere;
-    color: #2c3e50;
+    color: var(--ink);
     font-size: 1.15rem;
 }
 
 .trash-confirm-dialog p {
     margin: 0;
-    color: #5f6c78;
+    color: var(--muted);
     font-size: 0.92rem;
     line-height: 1.6;
 }
@@ -1215,12 +1219,12 @@ defineExpose({ refresh: loadVideos });
 }
 
 .trash-cancel-btn {
-    background: #edf2f7;
-    color: #52606d;
+    background: var(--subtle);
+    color: var(--muted);
 }
 
 .trash-confirm-btn {
-    background: #c0392b;
+    background: var(--danger);
     color: white;
 }
 
@@ -1281,7 +1285,7 @@ defineExpose({ refresh: loadVideos });
     display: flex;
     justify-content: space-between;
     align-items: center;
-    border-top: 1px solid #eee;
+    border-top: 1px solid var(--line);
 }
 .modal-actions {
     display: flex;
@@ -1290,10 +1294,11 @@ defineExpose({ refresh: loadVideos });
 
 .close-btn {
     padding: 8px 16px;
-    background: #e74c3c;
+    background: var(--danger);
     color: white;
     border: none;
     border-radius: 4px;
     cursor: pointer;
 }
+.rename-confirm:disabled { background: var(--line); border-color: transparent; color: var(--muted); opacity: 1; cursor: not-allowed; }
 </style>

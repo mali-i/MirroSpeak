@@ -6,21 +6,21 @@
           :class="['nav-item', { active: currentView === 'record' }]" 
           @click="currentView = 'record'"
         >
-          <span class="icon">🔴</span>
+          <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="5" width="14" height="14" rx="3"/><path d="m16 10 6-4v12l-6-4"/></svg>
           Record
         </button>
         <button 
           :class="['nav-item', { active: currentView === 'gallery' }]" 
           @click="currentView = 'gallery'"
         >
-          <span class="icon">🖼️</span>
+          <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="3"/><circle cx="9" cy="9" r="2"/><path d="m4 18 5-5 3 3 4-5 5 6"/></svg>
           Gallery
         </button>
         <button 
           :class="['nav-item', { active: currentView === 'settings' }]" 
           @click="currentView = 'settings'"
         >
-          <span class="icon">⚙️</span>
+          <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7h3m4 0h11M3 17h11m4 0h3"/><circle cx="8" cy="7" r="2.5"/><circle cx="16" cy="17" r="2.5"/></svg>
           Settings
         </button>
       </nav>
@@ -55,7 +55,6 @@ import { ref, onMounted, computed } from 'vue';
 import Recorder from './components/Recorder.vue';
 import VideoGallery from './components/VideoGallery.vue';
 import Settings from './components/Settings.vue';
-import appIcon from '../assets/icons/icon.png';
 
 const saveDirectoryAccess = ref(null);
 const galleryRef = ref(null);
@@ -103,8 +102,8 @@ onMounted(async () => {
 body {
     margin: 0;
     font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Oxygen, Ubuntu, Cantarell, 'Open Sans', 'Helvetica Neue', sans-serif;
-    background-color: #f5f7fa;
-    color: #2c3e50;
+    background-color: var(--canvas);
+    color: var(--ink);
     height: 100vh;
     overflow: hidden;
 }
@@ -117,13 +116,13 @@ body {
 
 .sidebar {
   width: 250px;
-  background: #dfe0e1;
-  color: #2c3e50;
+  background: var(--surface);
+  color: var(--ink);
   display: flex;
   flex-direction: column;
   padding: 20px;
   flex-shrink: 0;
-  border-right: 1px solid #d1d5db;
+  border-right: 1px solid var(--line);
 }
 
 .nav-menu {
@@ -139,7 +138,7 @@ body {
   padding: 12px 15px;
   background: transparent;
   border: none;
-  color: #64748b;
+  color: var(--muted);
   text-align: left;
   font-size: 1rem;
   border-radius: 8px;
@@ -148,18 +147,24 @@ body {
 }
 
 .nav-item:hover {
-  background: #edf2f7;
-  color: #2d3748;
+  background: var(--subtle);
+  color: var(--ink);
 }
 
 .nav-item.active {
-  background: #42b983;
-  color: white;
+  background: var(--accent-soft);
+  color: var(--accent);
   font-weight: 600;
 }
 
 .nav-item .icon {
-  font-size: 1.2rem;
+  width: 20px;
+  height: 20px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
 }
 
 .main-wrapper {
@@ -175,7 +180,7 @@ body {
   align-items: center;
   background: white;
   padding: 15px 30px;
-  border-bottom: 1px solid #eef2f7;
+  border-bottom: 1px solid var(--line);
   height: 70px;
   box-sizing: border-box;
 }
@@ -183,7 +188,7 @@ body {
 .view-title h2 {
   margin: 0;
   font-size: 1.25rem;
-  color: #2c3e50;
+  color: var(--ink);
 }
 
 .settings {
@@ -200,7 +205,7 @@ body {
 }
 
 .path-display .label {
-    color: #888;
+    color: var(--caption);
     font-size: 0.75rem;
 }
 
@@ -213,8 +218,8 @@ body {
 }
 
 .btn-secondary {
-    background-color: #eef2f7;
-    color: #5b6b79;
+    background-color: var(--line);
+    color: var(--muted);
     padding: 8px 16px;
     border: none;
     border-radius: 6px;
@@ -224,8 +229,8 @@ body {
 }
 
 .btn-secondary:hover {
-    background-color: #dfe6ed;
-    color: #333;
+    background-color: var(--line);
+    color: var(--body-text);
 }
 
 .content-area {
@@ -234,7 +239,7 @@ body {
   flex-direction: column;
   padding: 30px;
   overflow-y: auto;
-  background-color: #f5f7fa;
+  background-color: var(--canvas);
 }
 
 .view-container {

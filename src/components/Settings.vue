@@ -35,7 +35,7 @@
       
       <div class="device-selectors">
         <div class="selector-group">
-          <label>📷 Camera:</label>
+          <label>Camera:</label>
           <select v-model="selectedVideoDeviceId" @change="saveSettings">
             <option v-for="device in videoDevices" :key="device.deviceId" :value="device.deviceId">
               {{ device.label || `Camera ${videoDevices.indexOf(device) + 1}` }}
@@ -44,7 +44,7 @@
         </div>
         
         <div class="selector-group">
-          <label>🎤 Microphone:</label>
+          <label>Microphone:</label>
           <select v-model="selectedAudioDeviceId" @change="saveSettings">
             <option v-for="device in audioDevices" :key="device.deviceId" :value="device.deviceId">
               {{ device.label || `Microphone ${audioDevices.indexOf(device) + 1}` }}
@@ -57,7 +57,7 @@
           @click="getDevices" 
           title="Refresh Device List"
           :class="{ 'spinning': isRefreshingDevices }"
-        >🔄 Refresh Devices</button>
+        >Refresh Devices</button>
 
         <div v-if="statusMessage" class="status-message" :class="statusType">
           {{ statusMessage }}
@@ -252,12 +252,12 @@ onUnmounted(() => {
 .path-value {
   flex: 1;
   padding: 10px 14px;
-  background: #f8f9fa;
-  border: 1px solid #e9ecef;
+  background: var(--canvas);
+  border: 1px solid var(--line);
   border-radius: 6px;
   font-family: monospace;
   font-size: 13px;
-  color: #495057;
+  color: var(--body-text);
   word-break: break-all;
   min-height: 38px;
   display: flex;
@@ -267,10 +267,10 @@ onUnmounted(() => {
 .btn-secondary {
   padding: 0 16px;
   height: 38px;
-  background: #fff;
-  border: 1px solid #ddd;
+  background: var(--surface);
+  border: 1px solid var(--field-border);
   border-radius: 6px;
-  color: #444;
+  color: var(--accent);
   cursor: pointer;
   font-size: 13.5px;
   font-weight: 500;
@@ -279,8 +279,8 @@ onUnmounted(() => {
 }
 
 .btn-secondary:hover {
-  background: #f0f0f0;
-  border-color: #ccc;
+  background: var(--accent-soft);
+  border-color: var(--accent-border);
 }
 
 .mt-6 {
@@ -302,32 +302,32 @@ onUnmounted(() => {
 
 .selector-group label {
   font-weight: 600;
-  color: #666;
+  color: var(--muted);
 }
 
 .selector-group select, .settings-input {
   padding: 10px;
   border-radius: 6px;
-  border: 1px solid #ddd;
+  border: 1px solid var(--field-border);
   font-size: 14px;
 }
 
 .settings-input:focus {
   outline: none;
-  border-color: #4a90e2;
-  box-shadow: 0 0 0 2px rgba(74,144,226,0.1);
+  border-color: var(--accent);
+  box-shadow: 0 0 0 2px var(--accent-soft);
 }
 
 .hint {
   font-size: 12px;
-  color: #888;
+  color: var(--caption);
   margin: 0;
 }
 
 .btn-refresh {
   padding: 10px;
-  background: #f0f0f0;
-  border: 1px solid #ddd;
+  background: var(--subtle);
+  border: 1px solid var(--field-border);
   border-radius: 6px;
   cursor: pointer;
   display: flex;
@@ -338,7 +338,8 @@ onUnmounted(() => {
 }
 
 .btn-refresh:hover {
-  background: #e0e0e0;
+  background: var(--accent-soft);
+  color: var(--accent);
 }
 
 .btn-refresh.spinning {
@@ -355,21 +356,21 @@ onUnmounted(() => {
 }
 
 .status-message.success {
-  background-color: #d4edda;
-  color: #155724;
-  border: 1px solid #c3e6cb;
+  background-color: var(--accent-soft);
+  color: var(--accent-hover);
+  border: 1px solid var(--accent-border);
 }
 
 .status-message.error {
-  background-color: #f8d7da;
-  color: #721c24;
-  border: 1px solid #f5c6cb;
+  background-color: var(--danger-soft);
+  color: var(--danger-hover);
+  border: 1px solid var(--danger-border);
 }
 
 .status-message.info {
-  background-color: #cce5ff;
-  color: #004085;
-  border: 1px solid #b8daff;
+  background-color: var(--accent-soft);
+  color: var(--accent-hover);
+  border: 1px solid var(--accent-border);
 }
 
 .video-container {

@@ -71,19 +71,19 @@ watch(outlineText, () => {
 <style scoped>
 .outline-panel {
   flex: 0 0 320px;
-  background: rgba(255, 255, 255, 0.75);
-  border: 1px solid #dde5ee;
+  background: rgba(255, 255, 255, 0.94);
+  border: 1px solid var(--field-border);
   border-radius: 8px;
   padding: 16px 16px 0;
   display: flex;
   flex-direction: column;
-  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04);
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.04);
   transition: flex-basis 0.2s ease, border-color 0.2s ease;
   max-height: 640px;
 }
 
 .outline-panel.is-disabled {
-  background: rgba(251, 252, 253, 0.75);
+  background: rgba(248, 248, 248, 0.94);
 }
 
 .outline-header {
@@ -102,7 +102,7 @@ watch(outlineText, () => {
 }
 
 .title-copy span {
-  color: #8492a6;
+  color: var(--muted);
   font-size: 12px;
   line-height: 1.35;
   white-space: nowrap;
@@ -112,7 +112,7 @@ watch(outlineText, () => {
 
 .btn-clear {
   background: rgba(255, 255, 255, 0.78);
-  border: 1px solid #e4e9f0;
+  border: 1px solid var(--line);
   border-radius: 6px;
   cursor: pointer;
   color: inherit;
@@ -122,9 +122,9 @@ watch(outlineText, () => {
 }
 
 .btn-clear:hover:not(:disabled) {
-  background: #fff5f5;
-  border-color: #fecaca;
-  color: #ef4444;
+  background: var(--danger-soft);
+  border-color: var(--danger-border);
+  color: var(--danger);
 }
 
 .btn-clear:disabled {
@@ -135,7 +135,7 @@ watch(outlineText, () => {
 .outline-content {
   background: transparent;
   border-radius: 6px;
-  border: 1px solid #dfe6ee;
+  border: 1px solid var(--field-border);
   flex: 1;
   display: flex;
   flex-direction: column;
@@ -145,7 +145,7 @@ watch(outlineText, () => {
 }
 
 .outline-content:focus-within {
-  border-color: #42b983;
+  border-color: var(--accent);
   background: transparent;
 }
 
@@ -154,18 +154,18 @@ watch(outlineText, () => {
   flex: 1;
   border: none;
   background:
-    linear-gradient(transparent 31px, rgba(220, 227, 235, 0.72) 32px) 0 0 / 100% 32px;
+    linear-gradient(transparent 31px, rgba(222, 222, 222, 0.72) 32px) 0 0 / 100% 32px;
   font-family: inherit;
   font-size: 14px;
   line-height: 32px;
   resize: none;
-  color: #2c3e50;
+  color: var(--ink);
   padding: 10px 12px 12px;
   outline: none;
   display: block;
-  caret-color: #42b983;
+  caret-color: var(--accent);
   scrollbar-width: thin;
-  scrollbar-color: rgba(100, 116, 139, 0.42) transparent;
+  scrollbar-color: rgba(110, 110, 110, 0.42) transparent;
 }
 
 .outline-textarea::-webkit-scrollbar {
@@ -180,24 +180,24 @@ watch(outlineText, () => {
   min-height: 32px;
   border: 2px solid transparent;
   border-radius: 999px;
-  background: rgba(100, 116, 139, 0.42);
+  background: rgba(110, 110, 110, 0.42);
   background-clip: padding-box;
 }
 
 .outline-textarea::-webkit-scrollbar-thumb:hover {
-  background: rgba(71, 85, 105, 0.62);
+  background: rgba(78, 78, 78, 0.62);
   background-clip: padding-box;
 }
 
 .outline-textarea::placeholder {
-  color: #9aa7b5;
+  color: var(--caption);
 }
 
 .outline-textarea:disabled {
   cursor: not-allowed;
-  color: #64748b;
+  color: var(--muted);
   background:
-    linear-gradient(transparent 31px, rgba(220, 227, 235, 0.72) 32px) 0 0 / 100% 32px;
+    linear-gradient(transparent 31px, rgba(222, 222, 222, 0.72) 32px) 0 0 / 100% 32px;
 }
 
 .outline-footer {
@@ -205,8 +205,8 @@ watch(outlineText, () => {
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  border-top: 1px solid #e3e9f0;
-  color: #7f8b9b;
+  border-top: 1px solid var(--line);
+  color: var(--muted);
   font-size: 12px;
   line-height: 1;
   margin: 8px -16px 0;
