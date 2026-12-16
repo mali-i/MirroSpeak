@@ -85,7 +85,20 @@
                 <p v-if="savedAISettings?.baseUrl" class="endpoint">服务地址：{{ endpoint }}</p>
               </template>
               <div v-if="!limitIssue" class="ai-compose-footer">
-                <label class="analysis-consent"><input v-model="consent" type="checkbox" :disabled="busy || recovering || subtitleDraft !== null || !!inputIssue || record?.missing" /><span>{{ videoUrl.trim() || linkRequired ? '同意提交链接，由百炼读取原视频' : compress ? '同意将压缩副本发送至百炼' : '同意将原视频发送至百炼' }}，可能产生费用</span></label>
+                <aside class="privacy-notice" aria-labelledby="privacy-title">
+                  <strong id="privacy-title">
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" aria-hidden="true">
+                      <path d="M12 2 3.5 5.5V11c0 5 3.5 9 8.5 11 5-2 8.5-6 8.5-11V5.5Z"/>
+                      <path d="m8 12 3 3 5-6"/>
+                    </svg>
+                    隐私提示
+                  </strong>
+                  <p v-if="videoUrl.trim() || linkRequired">阿里云百炼将通过你提供的链接读取原视频。</p>
+                  <p v-else>分析时会将{{ compress ? '压缩后的视频副本' : '原视频' }}发送至阿里云百炼。</p>
+                  <BailianPrivacy />
+                  <p>若视频包含个人隐私、商业机密或其他敏感信息，请谨慎决定是否进行 AI 分析。</p>
+                </aside>
+                <label class="analysis-consent"><input v-model="consent" type="checkbox" :disabled="busy || recovering || subtitleDraft !== null || !!inputIssue || record?.missing" /><span>我已知悉并同意将视频内容交由阿里云百炼进行 AI 分析，可能产生费用。</span></label>
                 <div class="analysis-actions">
                   <button v-if="busy" class="cancel-analysis" :disabled="cancelRequested" @click="cancel">{{ cancelRequested ? '正在取消…' : '取消' }}</button>
                   <button class="generate-notes" :disabled="busy || recovering || subtitleDraft !== null || loading || !!inputIssue || !record || !previewPlan || !savedAISettings?.hasKey || !consent || !duration || record?.missing" @click="analyze">{{ busy ? '分析中…' : hasMaterial ? '确认重新分析' : '开始分析' }}</button>
@@ -206,6 +219,7 @@
   </div>
 </template>
 <script setup>
+import BailianPrivacy from './BailianPrivacy.vue';
 import { ref, computed, watch, nextTick, onMounted, onBeforeUnmount } from 'vue';
 import { readingChunks } from '../tts/text.mjs';
 import { subtitleText } from '../ai/subtitles.mjs';
@@ -257,7 +271,7 @@ const input = computed(() => profile.value && !record.value?.missing
   : null);
 const limitIssue = computed(() => input.value && videoLimitIssue(input.value));
 const inputIssue = computed(() => input.value && videoInputIssue(input.value));
-watch([videoUrl, endpoint, compress], () => { consent.value = false; });
+watch([videoUrl, endpoint, compress, linkRequired, activePanel, () => record.value?.path], () => { consent.value = false; });
 let mounted = true;
 const report = computed(() => record.value?.reports.find(item => item.id === version.value));
 const reportVersion = computed(() => {
@@ -498,6 +512,9 @@ button, select { padding: 8px 12px; border: 1px solid var(--field-border); borde
 .ai-compose .option-content p { margin: 8px 0 0; font-size: 12px; line-height: 1.7; }
 .endpoint { overflow-wrap: anywhere; }
 .ai-compose-footer { border-top: 1px solid var(--line); margin-top: 18px; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 16px; padding-top: 18px; }
+.privacy-notice { flex: 1 1 100%; min-width: 0; padding: 14px 16px; border-radius: 10px; background: var(--subtle); font-size: 12px; line-height: 1.65; color: var(--body-text); }
+.privacy-notice strong { display: flex; align-items: center; gap: 6px; font-size: 13px; color: var(--ink); }
+.ai-compose .privacy-notice p { margin: 5px 0 0; }
 .analysis-consent { flex: 1 1 190px; display: flex; align-items: flex-start; gap: 8px; color: var(--muted); font-size: 12px; line-height: 1.7; cursor: pointer; }
 .analysis-consent input { margin: 4px 0 0; flex-shrink: 0; }
 .analysis-actions { display: flex; flex: 0 0 auto; margin-left: auto; justify-content: flex-end; gap: 8px; }

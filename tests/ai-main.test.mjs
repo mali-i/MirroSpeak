@@ -58,6 +58,11 @@ test('IPC lifecycle: private key, report versions, edits, relocation, and provid
     assert.equal((await invoke('test')).success, false);
     assert.equal((await invoke('open-key-console', { url: 'https://example.com' })).success, true);
     assert.equal(globalThis.__aiTest.openedUrl, 'https://bailian.console.aliyun.com/cn-beijing/model/settings/api-key');
+    for (const [document, host] of [['privacy', 'terms.aliyun.com'], ['agreement', 'terms.alicdn.com']]) {
+      assert.equal((await invoke('open-bailian-terms', document)).success, true);
+      assert.equal(new URL(globalThis.__aiTest.openedUrl).origin, 'https://' + host);
+    }
+    assert.equal((await invoke('open-bailian-terms', 'https://example.org')).success, false);
     globalThis.fetch = async () => Response.json({ data: [{ id: 'qwen3.8-omni-flash' }] });
     assert.equal((await invoke('configure', { apiKey: 'private-key', model: 'qwen3.8-omni-flash', baseUrl: 'https://workspace.example/compatible-mode/v1' })).success, true);
     assert.equal(JSON.stringify((await invoke('settings')).data).includes('private-key'), false);

@@ -3,6 +3,8 @@
     <form @submit.prevent="save">
       <h2 id="setup-title">{{ settings?.hasKey ? '管理通义千问连接' : '连接通义千问' }}</h2>
       <p>视频分析、问答和朗读由阿里云百炼按用量计费。密钥仅加密保存在本机。</p>
+      <p>录制视频默认保存在本机。每次分析前，你都需要确认是否将视频交由阿里云百炼分析。</p>
+      <BailianPrivacy />
       <template v-if="settings">
         <section>
           <h3><span>1</span>获取百炼密钥</h3>
@@ -41,6 +43,7 @@
 </template>
 
 <script setup>
+import BailianPrivacy from './BailianPrivacy.vue';
 import { computed, ref, watch } from 'vue';
 import { invokeAI } from '../ai/client.mjs';
 import { MODEL_OPTIONS } from '../ai/models.mjs';

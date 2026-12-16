@@ -227,6 +227,11 @@ export function registerAI({ withDirectoryAccess, getDirectoryAccessForPath, fet
     return { apiKey, model, baseUrl };
   }
   handle('open-key-console', () => shell.openExternal('https://bailian.console.aliyun.com/cn-beijing/model/settings/api-key'));
+  handle('open-bailian-terms', document => {
+    if (document === 'privacy') return shell.openExternal('https://terms.aliyun.com/legal-agreement/terms/suit_bu1_ali_cloud/suit_bu1_ali_cloud202107091605_49213.html');
+    if (document === 'agreement') return shell.openExternal('https://terms.alicdn.com/legal-agreement/terms/common_platform_service/20230728213935489/20230728213935489.html');
+    throw new Error('未知的服务条款。');
+  });
   let verifying = false;
   function ensureIdle() {
     if (verifying || active || speechTasks.size || chatTasks.size || voiceSessions.size) throw new Error('请等待当前任务结束后再修改配置。');

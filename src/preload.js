@@ -6,7 +6,7 @@ import { contextBridge, ipcRenderer } from 'electron';
 contextBridge.exposeInMainWorld('electronAPI', {
   isMac: process.platform === 'darwin',
   ai: (action, data) => {
-    const allowed = ['settings', 'open-key-console', 'configure', 'forget-key', 'test', 'open', 'relink', 'cancel', 'analyze', 'save', 'export', 'frame', 'recover', 'annotation-save', 'annotation-delete', 'annotation-link', 'subtitle-save', 'tts', 'tts-cancel',
+    const allowed = ['settings', 'open-key-console', 'open-bailian-terms', 'configure', 'forget-key', 'test', 'open', 'relink', 'cancel', 'analyze', 'save', 'export', 'frame', 'recover', 'annotation-save', 'annotation-delete', 'annotation-link', 'subtitle-save', 'tts', 'tts-cancel',
       'video-chat-open', 'video-chat', 'video-chat-cancel', 'video-voice-start', 'video-voice-stop'];
     if (!allowed.includes(action)) return Promise.reject(new Error('Unknown AI action'));
     return ipcRenderer.invoke(`ai:${action}`, data);
