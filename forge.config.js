@@ -25,6 +25,7 @@ const isTopLevelAppBundle = (filePath) => filePath.endsWith('.app') && !filePath
 
 module.exports = {
   outDir: forgeOutDir,
+  hooks: require('./scripts/build-compressor'),
   packagerConfig: {
     asar: true,
     executableName: productName,

@@ -1,13 +1,13 @@
 import { getModelProfile } from './models.mjs';
 
-export function createAnalysisPlan(model, videoUrl) {
+export function createAnalysisPlan(model, videoUrl, compress = false) {
   getModelProfile(model);
   return {
     model,
-    method: videoUrl?.trim() ? '通过链接读取原视频' : '本地原视频直传',
+    method: videoUrl?.trim() ? '通过链接读取原视频' : compress ? '本地压缩后提交' : '本地原视频直传',
     steps: [
       { id: 'validate', label: '校验视频' },
-      { id: 'prepare', label: '准备素材' },
+      { id: 'prepare', label: compress ? '压缩副本' : '准备素材' },
       { id: 'upload', label: videoUrl?.trim() ? '提交素材链接' : '提交素材' },
       { id: 'analyze', label: '理解与整理' },
       { id: 'save', label: '保存笔记' },

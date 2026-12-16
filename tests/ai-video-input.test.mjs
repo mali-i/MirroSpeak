@@ -23,3 +23,10 @@ test('duration limits apply to both direct and linked video', () => {
     }
   }
 });
+
+test('macOS can prepare oversized local recordings within the compression budget', () => {
+  const recording = { ...large, duration: 120, nativeCompression: true };
+  assert.equal(videoInputIssue(recording), '');
+  assert.match(videoInputIssue({ ...recording, duration: 1101 }), /公网链接/);
+  assert.equal(videoInputIssue({ ...linked, nativeCompression: true }), '');
+});

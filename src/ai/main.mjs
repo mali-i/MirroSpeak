@@ -1,4 +1,4 @@
-import { videoInputIssue } from './video-input.mjs';
+import { videoInputIssue, exceedsInlineLimit } from './video-input.mjs';
 import { readingChunks } from '../tts/text.mjs';
 import { synthesize } from '../tts/service.mjs';
 import { isSecureStorageAvailable } from './storage-security.mjs';
@@ -75,7 +75,7 @@ const key = () => {
   }
 };
 const configuredBaseUrl = () => database.get('provider') === 'qwen-omni' ? database.get('baseUrl', DEFAULT_BASE_URL) : DEFAULT_BASE_URL;
-const publicSettings = () => ({ provider: 'qwen-omni', baseUrl: configuredBaseUrl(), model: database.get('provider') === 'qwen-omni' ? database.get('model', DEFAULT_MODEL) : DEFAULT_MODEL, hasKey: database.get('provider') === 'qwen-omni' && !!database.get('encryptedKey'), secureStorage: isSecureStorageAvailable(safeStorage) });
+const publicSettings = () => ({ nativeCompression: process.platform === 'darwin', provider: 'qwen-omni', baseUrl: configuredBaseUrl(), model: database.get('provider') === 'qwen-omni' ? database.get('model', DEFAULT_MODEL) : DEFAULT_MODEL, hasKey: database.get('provider') === 'qwen-omni' && !!database.get('encryptedKey'), secureStorage: isSecureStorageAvailable(safeStorage) });
 export function movedVideo(sourcePath, targetPath) {
   for (const record of records()) {
     if (record.path === sourcePath) writeRecord({ ...record, path: targetPath, name: path.basename(targetPath) });
@@ -324,9 +324,13 @@ export function registerAI({ withDirectoryAccess, getDirectoryAccessForPath, fet
       const record = await resolve(filePath, controller.signal, info => progress({ stage: 'validate', message: '正在校验视频身份…', ...info, unit: 'bytes' }));
       return await withDirectoryAccess(record.path, async () => {
         const stats = await fs.promises.stat(record.path);
-        const issue = videoInputIssue({ model, duration, bytes: stats.size, videoUrl });
+        const issue = videoInputIssue({ model, duration, bytes: stats.size, videoUrl, nativeCompression: process.platform === 'darwin' });
         if (issue) throw new Error(issue);
-        const report = await analyze({ apiKey, baseUrl, videoUrl, model, filePath: record.path, duration, signal: controller.signal, progress, onInvalidResponse: (response, inputMetadata) => {
+        const compress = !videoUrl?.trim() && exceedsInlineLimit(stats.size);
+        const compressor = compress ? path.join(app.isPackaged ? path.dirname(process.execPath)
+          : path.join(app.getAppPath(), 'native', '.build'), 'MirroVideoCompressor') : undefined;
+        if (compress) Object.assign(plan, createAnalysisPlan(model, videoUrl, true));
+        const report = await analyze({ apiKey, baseUrl, videoUrl, model, compressor, filePath: record.path, duration, signal: controller.signal, progress, onInvalidResponse: (response, inputMetadata) => {
           const current = records().find(item => item.id === record.id) || record;
           writeRecord({ ...current, pendingAnalysis: { response, ...inputMetadata, duration, model, baseUrl, promptVersion: analysisPromptVersion, sourceHash: record.hash, createdAt: new Date().toISOString() } });
         } });

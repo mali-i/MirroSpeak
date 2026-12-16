@@ -1,8 +1,8 @@
 import { readFile, stat } from 'node:fs/promises';
-import { needsVideoLink } from './video-input.mjs';
+import { exceedsInlineLimit } from './video-input.mjs';
 
 function checkSize(bytes) {
-  if (needsVideoLink(bytes)) {
+  if (exceedsInlineLimit(bytes)) {
     throw new Error('原视频编码后达到或超过 10 MB，未发送。请填写同一原视频的 HTTPS 公网链接。');
   }
 }

@@ -19,7 +19,7 @@
     </div>
     <div class="field">
       <label for="ai-model">视频模型</label>
-      <SettingsHelp label="视频分析说明">模型直接理解原视频的画面与声音。原文件编码后须小于 10 MB，超限可在视频页填写 HTTPS 公网链接。保存后新配置生效。</SettingsHelp>
+      <SettingsHelp label="视频分析说明">模型联合理解画面与声音。超过直传限制时，macOS 会尝试压缩副本。可填写 HTTPS 公网链接以保留原始质量。保存后新配置生效。</SettingsHelp>
       <select id="ai-model" v-model="model" :disabled="busy || !ready">
         <option v-if="!selectedProfile" :value="model" disabled>{{ model }}（请重新选择）</option>
         <option v-for="option in MODEL_OPTIONS" :key="option.id" :value="option.id">{{ option.label }}</option>

@@ -145,3 +145,4 @@ signing/
 
 icon_generate
 icon_generate/*
+native/.build/

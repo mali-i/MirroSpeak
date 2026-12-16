@@ -101,3 +101,39 @@ test('unknown models are rejected before any network or media processing', async
     await assert.rejects(analyze({ apiKey: 'key', baseUrl, model: 'qwen4-max', filePath: '/missing.mp4', duration: 10 }), /不在支持列表/);
   } finally { globalThis.fetch = original; }
 });
+
+test('native compression retries locally, cleans up before a single model call and skips links', { skip: process.platform === 'win32' }, async t => {
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'mirro-test-'));
+  const original = globalThis.fetch;
+  t.after(async () => {
+    globalThis.fetch = original;
+    await fs.rm(dir, { recursive: true, force: true });
+  });
+  const filePath = path.join(dir, 'source.mp4');
+  const compressor = path.join(dir, 'mock-compressor');
+  await fs.writeFile(filePath, 'original');
+  await fs.writeFile(compressor, `#!/bin/sh
+echo "$2" >> "$1.log"
+if [ "$3" = 6600000 ]; then
+  dd if=/dev/zero of="$2" bs=1000000 count=8 2>/dev/null
+else
+  printf 'compressed' > "$2"
+fi
+echo 75
+`, { mode: 0o755 });
+  let calls = 0;
+  const link = 'https://example.com/signed.mp4';
+  globalThis.fetch = async (_endpoint, { body }) => {
+    const outputs = (await fs.readFile(filePath + '.log', 'utf8')).trim().split('\n');
+    assert.equal(outputs.length, 2);
+    await assert.rejects(fs.stat(path.dirname(outputs[0])), { code: 'ENOENT' });
+    const [{ video_url }] = JSON.parse(body).messages.at(-1).content;
+    assert.equal(video_url.url, calls++ ? link : 'data:video/mp4;base64,' + Buffer.from('compressed').toString('base64'));
+    return reply();
+  };
+  const options = { apiKey: 'test-key', baseUrl, filePath, compressor, duration: 10 };
+  assert.equal((await analyze(options)).compressed, true);
+  assert.equal((await analyze({ ...options, videoUrl: link })).compressed, false);
+  assert.equal(calls, 2);
+  assert.equal(await fs.readFile(filePath, 'utf8'), 'original');
+});

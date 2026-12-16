@@ -30,15 +30,16 @@
             <p v-if="!previewPlan || !savedAISettings?.hasKey" class="setup-hint" role="status">{{ settingsError || '请先在设置中配置模型和 API Key。' }}</p>
             <template v-if="record && !record.missing">
               <p class="input-summary">
-                {{ limitIssue ? '超出分析限制' : videoUrl.trim() ? '通过链接读取' : linkRequired ? '需要视频链接' : '原视频直传' }}
+                {{ limitIssue ? '超出分析限制' : videoUrl.trim() ? '通过链接读取' : linkRequired ? '需要视频链接' : compress ? '自动压缩后提交' : '原视频直传' }}
                 <span v-if="record.sizeBytes != null"> · {{ (record.sizeBytes / 1e6).toFixed(2) }} MB</span>
                 <span v-if="duration"> · {{ time(duration * 1000) }}</span>
                 <SettingsHelp label="视频限制与计费说明">
-                  原视频不转码，直传须在 Base64 编码后小于 10 MB（原文件约 7.5 MB 以下）。公网链接支持最大 2 GB。
+                  直传须在 Base64 编码后小于 10 MB。超限时 macOS 会尝试压缩临时副本。填写公网链接可跳过压缩，最大 2 GB。
                   <template v-if="profile">当前模型最长支持 {{ profile.maxVideoHours }} 小时。</template>
                   画面和声音分别计费，笔记保存在本机。
                 </SettingsHelp>
               </p>
+              <p v-if="compress && !limitIssue" class="setup-hint">在本机压缩副本，原片不变。画面和声音细节可能减少，填写链接可保留原始质量。</p>
               <details v-if="!limitIssue" class="ai-options" :open="linkRequired">
                 <summary>原视频链接<span class="option-state">{{ linkRequired ? '必填' : '可选' }}</span></summary>
                 <div class="option-content">
@@ -50,7 +51,7 @@
               <p v-if="savedAISettings?.baseUrl" class="endpoint">服务地址：{{ endpoint }}</p>
             </template>
             <div v-if="!limitIssue" class="ai-compose-footer">
-              <label class="analysis-consent"><input ref="analysisConsent" v-model="consent" type="checkbox" :disabled="busy || !!inputIssue || record?.missing" /><span>{{ videoUrl.trim() || linkRequired ? '同意提交链接，由百炼读取原视频' : '同意将原视频发送至百炼' }}，可能产生费用</span></label>
+              <label class="analysis-consent"><input ref="analysisConsent" v-model="consent" type="checkbox" :disabled="busy || !!inputIssue || record?.missing" /><span>{{ videoUrl.trim() || linkRequired ? '同意提交链接，由百炼读取原视频' : compress ? '同意将压缩副本发送至百炼' : '同意将原视频发送至百炼' }}，可能产生费用</span></label>
               <div class="analysis-actions">
                 <button v-if="busy" class="cancel-analysis" :disabled="cancelRequested" @click="cancel">{{ cancelRequested ? '正在取消…' : '取消' }}</button>
                 <button class="generate-notes" :disabled="busy || loading || !!inputIssue || !record || !previewPlan || !savedAISettings?.hasKey || !consent || !duration || record?.missing" @click="analyze">{{ busy ? '分析中…' : report ? '重新生成' : '生成笔记' }}</button>
@@ -197,7 +198,7 @@ function playbackUpdate(event) {
 }
 function seekAnnotation(ms) { if (player.value) { player.value.pause(); player.value.currentTime = ms / 1000; } }
 import SettingsHelp from './SettingsHelp.vue';
-import { needsVideoLink, videoInputIssue, videoLimitIssue } from '../ai/video-input.mjs';
+import { exceedsInlineLimit, requiresLink, videoInputIssue, videoLimitIssue } from '../ai/video-input.mjs';
 import { getModelProfile } from '../ai/models.mjs';
 import AnalysisProgress from './AnalysisProgress.vue';
 import { savedAISettings, refreshAISettings } from '../ai/settings-state.mjs';
@@ -218,18 +219,22 @@ const record = ref(null), player = ref(null), duration = ref(0), version = ref('
 const endpoint = computed(() => savedAISettings.value?.baseUrl || '未配置百炼 API 地址');
 const settingsError = ref('');
 const previewPlan = computed(() => {
-  try { return savedAISettings.value ? createAnalysisPlan(savedAISettings.value.model, videoUrl.value) : null; }
+  try { return savedAISettings.value ? createAnalysisPlan(savedAISettings.value.model, videoUrl.value, compress.value) : null; }
   catch { return null; }
 });
 const videoUrl = ref('');
 const profile = computed(() => previewPlan.value && getModelProfile(previewPlan.value.model));
-const linkRequired = computed(() => needsVideoLink(record.value?.sizeBytes));
+const media = computed(() => ({
+  bytes: record.value?.sizeBytes, duration: duration.value, nativeCompression: savedAISettings.value?.nativeCompression,
+}));
+const linkRequired = computed(() => requiresLink(media.value));
+const compress = computed(() => !videoUrl.value.trim() && exceedsInlineLimit(media.value.bytes) && !linkRequired.value);
 const input = computed(() => profile.value && !record.value?.missing
-  ? { model: profile.value.id, duration: duration.value, bytes: record.value?.sizeBytes, videoUrl: videoUrl.value }
+  ? { model: profile.value.id, ...media.value, videoUrl: videoUrl.value }
   : null);
 const limitIssue = computed(() => input.value && videoLimitIssue(input.value));
 const inputIssue = computed(() => input.value && videoInputIssue(input.value));
-watch([videoUrl, endpoint], () => { consent.value = false; });
+watch([videoUrl, endpoint, compress], () => { consent.value = false; });
 let mounted = true;
 const report = computed(() => record.value?.reports.find(item => item.id === version.value));
 const reportVersion = computed(() => {
