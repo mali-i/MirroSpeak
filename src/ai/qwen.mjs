@@ -78,7 +78,7 @@ export async function analyze({ apiKey, baseUrl = DEFAULT_BASE_URL, model = DEFA
       url = normalizeVideoUrl(videoUrl);
       progress({ stage: 'prepare', message: '将原视频链接交给阿里云读取画面和音轨…' });
     } else if (compressed) {
-      url = await compressedVideoUrl({ binary: compressor, source: filePath, signal, progress });
+      url = await compressedVideoUrl({ binary: compressor, source: filePath, duration, signal, progress });
     } else {
       progress({ stage: 'prepare', message: '正在准备本地视频与音轨…' });
       url = await inlineVideoUrl(filePath, signal);

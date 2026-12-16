@@ -113,6 +113,7 @@ test('native compression retries locally, cleans up before a single model call a
   const compressor = path.join(dir, 'mock-compressor');
   await fs.writeFile(filePath, 'original');
   await fs.writeFile(compressor, `#!/bin/sh
+[ "$4" = "423.878967" ] || exit 3
 echo "$2" >> "$1.log"
 if [ "$3" = 6600000 ]; then
   dd if=/dev/zero of="$2" bs=1000000 count=8 2>/dev/null
@@ -131,7 +132,9 @@ echo 75
     assert.equal(video_url.url, calls++ ? link : 'data:video/mp4;base64,' + Buffer.from('compressed').toString('base64'));
     return reply();
   };
-  const options = { apiKey: 'test-key', baseUrl, filePath, compressor, duration: 10 };
+  const options = { apiKey: 'test-key', baseUrl, filePath, compressor, duration: 423.878967 };
+  await assert.rejects(analyze({ ...options, duration: 400 }), /时长或音视频轨道/);
+  assert.equal(calls, 0);
   assert.equal((await analyze(options)).compressed, true);
   assert.equal((await analyze({ ...options, videoUrl: link })).compressed, false);
   assert.equal(calls, 2);

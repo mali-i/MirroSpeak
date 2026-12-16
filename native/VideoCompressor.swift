@@ -43,7 +43,7 @@ func waitForStreams(_ group: DispatchGroup, _ reader: AVAssetReader, _ writer: A
     }
 }
 
-func compress(_ source: URL, to destination: URL, budget: Int) async throws {
+func compress(_ source: URL, to destination: URL, budget: Int, playbackSeconds: Double) async throws {
     let asset = AVURLAsset(url: source, options: [AVURLAssetPreferPreciseDurationAndTimingKey: true])
     let duration = try await asset.load(.duration)
     guard let video = try await asset.loadTracks(withMediaType: .video).first,
@@ -51,7 +51,7 @@ func compress(_ source: URL, to destination: URL, budget: Int) async throws {
     let audio = try await asset.loadTracks(withMediaType: .audio).first
     // Leave room for AAC and MP4 sample tables. Never shorten the recording to fit.
     let audioRate = audio == nil ? 0 : 32000
-    let rate = min(2_000_000, Int(Double(budget * 8) / max(1, duration.seconds)) - audioRate)
+    let rate = min(2_000_000, Int(Double(budget * 8) / max(1, playbackSeconds)) - audioRate)
     guard rate >= 48000 else { throw Failure.tooLong }
     let (edge, fps) = rate >= 600000 ? (960, 12) : rate >= 200000 ? (640, 6) : (426, 3)
     let (size, orientation) = try await video.load(.naturalSize, .preferredTransform)
@@ -103,26 +103,39 @@ func compress(_ source: URL, to destination: URL, budget: Int) async throws {
     guard reader.startReading() else { throw reader.error ?? Failure.unsupported }
     writer.startSession(atSourceTime: .zero)
     let group = DispatchGroup()
-    for stream in streams { stream.start(group, duration) }
+    let playbackTime = CMTime(seconds: playbackSeconds, preferredTimescale: 60000)
+    for stream in streams { stream.start(group, playbackTime) }
     try waitForStreams(group, reader, writer)
     guard reader.status == .completed else { throw Failure.encoding }
     writer.endSession(atSourceTime: duration)
     await writer.finishWriting()
+    guard writer.status == .completed else { throw Failure.encoding }
+    // Fragmented MediaRecorder MP4s can report an inflated AVAsset duration.
+    // Read through EOF above, then compare against the timeline used by the player and notes.
     let result = AVURLAsset(url: destination)
     let actual = try await result.load(.duration)
     let pictures = try await result.loadTracks(withMediaType: .video)
     let sound = try await result.loadTracks(withMediaType: .audio)
-    guard writer.status == .completed, abs(actual.seconds - duration.seconds) < 0.5,
+    guard abs(actual.seconds - playbackSeconds) < 0.5,
           !pictures.isEmpty,
           audio == nil || !sound.isEmpty else { throw Failure.incomplete }
 }
 
 let args = CommandLine.arguments
-guard args.count == 4, let budget = Int(args[3]), (1...7500000).contains(budget) else { exit(1) }
+guard args.count == 5, let seconds = Double(args[4]), seconds.isFinite, seconds > 0,
+      let budget = Int(args[3]), (1...7500000).contains(budget) else { exit(1) }
 do {
-    try await compress(URL(fileURLWithPath: args[1]), to: URL(fileURLWithPath: args[2]), budget: budget)
+    try await compress(URL(fileURLWithPath: args[1]), to: URL(fileURLWithPath: args[2]), budget: budget, playbackSeconds: seconds)
 } catch Failure.tooLong {
     exit(2)
+} catch Failure.incomplete {
+    exit(3)
+} catch Failure.invalidSource {
+    exit(4)
+} catch Failure.unsupported {
+    exit(4)
+} catch Failure.encoding {
+    exit(5)
 } catch {
     fputs("Compression failed: \(error)\n", stderr)
     exit(1)
