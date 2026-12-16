@@ -5,6 +5,12 @@
         <span class="recorder-title">New Recording</span>
         <span class="recorder-path">{{ saveDirectory }}</span>
       </div>
+      <label class="ratio-picker">
+        <span class="ratio-icon" aria-hidden="true" :style="{ width: Math.min(16, 16 * frame.aspect) + 'px', aspectRatio: frame.aspect }"></span>
+        <select v-model="ratio" aria-label="录制比例" :disabled="isRecording" @change="changeRatio">
+          <option v-for="value in ratios" :key="value" :value="value">{{ value === 'original' ? '原始比例' : value }}</option>
+        </select>
+      </label>
       <button
         type="button"
         class="btn-outline-toggle"
@@ -22,8 +28,16 @@
     </div>
     <div class="recorder-stage">
       <div class="main-layout">
-        <div class="video-container">
-          <video ref="videoPreview" autoplay muted playsinline></video>
+        <div class="video-container" :style="{ '--aspect': frame.aspect }">
+          <video ref="videoPreview" autoplay muted playsinline
+            :style="{ objectPosition: position * 100 + '% ' + position * 100 + '%' }"
+            :class="{ movable: canPan, dragging: drag }"
+            @resize="updateSize" @loadeddata="updateSize"
+            @pointerdown="startPan" @pointermove="pan" @lostpointercapture="drag = null" />
+          <div v-if="canPan && !statusMessage" class="framing">
+            <span v-if="position === 0.5">拖动画面调整取景</span>
+            <button v-else type="button" @click="position = 0.5">恢复居中</button>
+          </div>
           <div v-if="isRecording" class="recording-indicator">● Recording</div>
           <div v-if="statusMessage" class="status-message" :class="statusType">{{ statusMessage }}</div>
         </div>
@@ -38,7 +52,7 @@
         <button 
           v-if="!isRecording" 
           @click="startRecording" 
-          :disabled="!stream" 
+          :disabled="!stream || !sourceWidth || !sourceHeight"
           class="btn-start"
         >
           <span class="btn-icon">●</span>
@@ -46,7 +60,8 @@
         </button>
         <button 
           v-else 
-          @click="stopRecording" 
+          @click="stopRecording"
+          :disabled="isSaving"
           class="btn-stop"
         >
           <span class="btn-icon">■</span>
@@ -59,6 +74,7 @@
 
 <script setup>
 import { ref, onUnmounted, onActivated, onDeactivated, computed } from 'vue';
+import { ratios, recordingFrame, captureFrame } from '../recording-frame.mjs';
 import dayjs from 'dayjs';
 import OutlinePanel from './OutlinePanel.vue';
 
@@ -72,7 +88,42 @@ const videoPreview = ref(null);
 const stream = ref(null);
 const mediaRecorder = ref(null);
 const isRecording = ref(false);
-const recordedChunks = ref([]);
+const savedRatio = localStorage.getItem('recordingRatio');
+const ratio = ref(ratios.includes(savedRatio) ? savedRatio : '16:9');
+const position = ref(0.5);
+const sourceWidth = ref(0), sourceHeight = ref(0);
+const frame = computed(() => recordingFrame(sourceWidth.value, sourceHeight.value, ratio.value, position.value));
+const canPan = computed(() => !!frame.value.cropWidth && !isRecording.value);
+const drag = ref(null);
+
+function updateSize() {
+  const video = videoPreview.value;
+  if (!video?.srcObject || video.readyState < 2) return;
+  sourceWidth.value = video.videoWidth;
+  sourceHeight.value = video.videoHeight;
+}
+function changeRatio() {
+  if (statusType.value === 'success') statusMessage.value = '';
+  position.value = 0.5;
+  localStorage.setItem('recordingRatio', ratio.value);
+}
+function startPan(event) {
+  if (!canPan.value || !event.isPrimary || event.button !== 0) return;
+  const { width, height } = event.currentTarget.getBoundingClientRect();
+  const scale = Math.max(width / sourceWidth.value, height / sourceHeight.value);
+  const horizontal = frame.value.cropWidth < sourceWidth.value;
+  const overflow = horizontal ? sourceWidth.value * scale - width : sourceHeight.value * scale - height;
+  if (overflow < 1) return;
+  event.currentTarget.setPointerCapture(event.pointerId);
+  drag.value = { id: event.pointerId, horizontal, overflow, position: position.value,
+    origin: horizontal ? event.clientX : event.clientY };
+}
+function pan(event) {
+  const start = drag.value;
+  if (!canPan.value || start?.id !== event.pointerId) return;
+  const delta = (start.horizontal ? event.clientX : event.clientY) - start.origin;
+  position.value = Math.min(1, Math.max(0, start.position - delta / start.overflow));
+}
 const isSaving = ref(false);
 const statusMessage = ref('');
 const statusType = ref('info');
@@ -103,7 +154,11 @@ const startCamera = async () => {
     selectedAudioDeviceId.value = localStorage.getItem('selectedAudioDeviceId') || '';
 
     const constraints = {
-      video: selectedVideoDeviceId.value ? { deviceId: { exact: selectedVideoDeviceId.value } } : true,
+      video: {
+        width: { ideal: 1920 },
+        height: { ideal: 1080 },
+        ...(selectedVideoDeviceId.value && { deviceId: { exact: selectedVideoDeviceId.value } }),
+      },
       audio: selectedAudioDeviceId.value ? { deviceId: { exact: selectedAudioDeviceId.value } } : true
     };
 
@@ -113,6 +168,11 @@ const startCamera = async () => {
       return;
     }
     stream.value = nextStream;
+    nextStream.getVideoTracks()[0].addEventListener('ended', () => {
+      if (request !== cameraRequest) return;
+      stopCamera();
+      showStatus('摄像头已断开', 'error');
+    }, { once: true });
     if (videoPreview.value) {
       videoPreview.value.srcObject = stream.value;
     }
@@ -130,7 +190,7 @@ const startRecording = () => {
       return;
   }
 
-  recordedChunks.value = [];
+  const chunks = [];
   const directory = props.saveDirectory;
   
   // Try to use MP4 format, fallback to WebM if not supported
@@ -149,32 +209,25 @@ const startRecording = () => {
     fileExtension = 'webm';
   }
   
-  console.log('Recording with mimeType:', mimeType);
-  mediaRecorder.value = new MediaRecorder(stream.value, { mimeType });
-  
-  mediaRecorder.value.ondataavailable = (event) => {
-    if (event.data.size > 0) {
-      recordedChunks.value.push(event.data);
-    }
+  let capture;
+  try {
+    capture = captureFrame(videoPreview.value, frame.value);
+    mediaRecorder.value = new MediaRecorder(capture.stream, { mimeType });
+  } catch (error) {
+    capture?.release();
+    showStatus(error.message, 'error');
+    return;
+  }
+
+  mediaRecorder.value.ondataavailable = event => {
+    if (event.data.size > 0) chunks.push(event.data);
   };
-
   mediaRecorder.value.onstop = async () => {
-    if (isSaving.value) {
-      console.log('Already saving, skipping duplicate save');
-      return;
-    }
-    
-    if (recordedChunks.value.length === 0) {
-      console.error('No recorded chunks available');
-      alert('Failed to save video: No data recorded');
-      isRecording.value = false;
-      return;
-    }
-
+    capture.release();
     isSaving.value = true;
-    
     try {
-      const blob = new Blob(recordedChunks.value, { type: mimeType });
+      if (!chunks.length) throw new Error('No data recorded');
+      const blob = new Blob(chunks, { type: mimeType });
       const buffer = await blob.arrayBuffer();
       const filename = `${dayjs().format('YYYY-MM-DD_HH-mm-ss')}.${fileExtension}`;
       
@@ -193,19 +246,28 @@ const startRecording = () => {
     } catch (error) {
       showStatus(`Failed to save video: ${error.message}`, 'error', 5000);
     } finally {
-      recordedChunks.value = [];
+      mediaRecorder.value = null;
       isRecording.value = false;
       isSaving.value = false;
     }
   };
 
-  mediaRecorder.value.start();
+  try {
+    mediaRecorder.value.start();
+  } catch (error) {
+    capture.release();
+    mediaRecorder.value = null;
+    showStatus(error.message, 'error');
+    return;
+  }
+  drag.value = null;
   isRecording.value = true;
   showStatus('Recording started! 🎬', 'success', 2000);
 };
 
 const stopRecording = () => {
-  if (mediaRecorder.value && isRecording.value) {
+  if (mediaRecorder.value?.state === 'recording') {
+    isSaving.value = true;
     showStatus('Processing video...', 'info', 0);
     mediaRecorder.value.stop();
   }
@@ -213,6 +275,10 @@ const stopRecording = () => {
 
 const stopCamera = () => {
   cameraRequest++;
+  stopRecording();
+  drag.value = null;
+  sourceWidth.value = sourceHeight.value = 0;
+  position.value = 0.5;
   stream.value?.getTracks().forEach(track => track.stop());
   stream.value = null;
   if (videoPreview.value) videoPreview.value.srcObject = null;
@@ -269,6 +335,7 @@ onUnmounted(() => {
 }
 
 .recorder-title {
+  flex-shrink: 0;
   font-size: 1.25rem;
   font-weight: 700;
   color: var(--ink);
@@ -337,86 +404,76 @@ onUnmounted(() => {
   position: relative;
   display: flex;
   flex-direction: row;
-  align-items: stretch; /* Stretch children to have same height */
+  align-items: center;
   gap: 20px;
   width: 100%;
   justify-content: center;
   flex-wrap: nowrap;
 }
 
-.device-selectors {
-  display: flex;
-  gap: 20px;
-  width: 100%;
-  max-width: 640px;
-  margin-bottom: 10px;
+.ratio-picker {
+  margin-left: auto;
+  position: relative;
+  display: grid;
+  align-items: center;
+  flex-shrink: 0;
 }
-
-.selector-group {
-  flex: 1;
-  display: flex;
-  flex-direction: column;
-  gap: 5px;
-}
-
-.selector-group label {
-  font-size: 12px;
-  font-weight: 600;
-  color: var(--muted);
-}
-
-.selector-group select {
-  padding: 8px;
-  border-radius: 6px;
+.ratio-picker select {
+  appearance: none;
+  background: var(--surface);
   border: 1px solid var(--field-border);
-  background: white;
-  font-size: 14px;
-  outline: none;
-}
-
-.selector-group select:disabled {
-  background: var(--subtle);
-  color: #999;
-  cursor: not-allowed;
-}
-
-.btn-refresh {
-  align-self: flex-end;
-  padding: 8px 12px;
-  border: 1px solid var(--field-border);
-  background: white;
-  border-radius: 6px;
+  border-radius: 7px;
+  color: var(--body-text);
+  padding: 6px 24px 6px 32px;
+  font-size: 13px;
   cursor: pointer;
-  margin-bottom: 2px;
-  font-size: 16px;
-  transition: background 0.2s;
 }
-
-.btn-refresh:hover {
-  background: var(--subtle);
-}
-
-.btn-refresh.spinning {
-  animation: spin 1s linear infinite;
+.ratio-picker select:hover:not(:disabled) { border-color: var(--accent); }
+.ratio-picker select:disabled { cursor: default; opacity: .6; }
+.ratio-picker::after {
+  content: '';
+  position: absolute;
+  right: 11px;
+  height: 5px;
+  width: 5px;
+  border: solid var(--muted);
+  border-width: 0 1px 1px 0;
+  transform: translateY(-2px) rotate(45deg);
   pointer-events: none;
-  opacity: 0.7;
 }
-
-@keyframes spin {
-  from { transform: rotate(0deg); }
-  to { transform: rotate(360deg); }
+.ratio-icon {
+  position: absolute;
+  left: 16px;
+  transform: translateX(-50%);
+  max-height: 16px;
+  border: 1.5px solid var(--accent);
+  border-radius: 2px;
+  pointer-events: none;
 }
-
 .video-container {
   position: relative;
-  flex: 1;
-  min-width: 0; /* Allow shrinking below content size */
-  max-width: 760px;
+  width: min(100%, 760px, calc(max(200px, 100vh - 210px) * var(--aspect)));
+  aspect-ratio: var(--aspect);
   background: #000;
   border-radius: 8px;
   overflow: hidden;
-  aspect-ratio: 16/9;
 }
+.movable { cursor: grab; touch-action: none; }
+.dragging { cursor: grabbing; }
+.framing {
+  position: absolute;
+  left: 50%;
+  bottom: 14px;
+  transform: translateX(-50%);
+  white-space: nowrap;
+  color: white;
+  background: #0009;
+  border-radius: 6px;
+  font-size: 12px;
+  pointer-events: none;
+}
+.framing span, .framing button { display: block; padding: 6px 10px; }
+.framing button { color: inherit; background: transparent; border: 0; font: inherit; cursor: pointer; pointer-events: auto; }
 
 .outline-overlay {
   position: fixed;
@@ -445,6 +502,8 @@ onUnmounted(() => {
 }
 
 video {
+  position: absolute;
+  inset: 0;
   width: 100%;
   height: 100%;
   object-fit: cover;
@@ -468,6 +527,7 @@ video {
 
 .status-message {
   position: absolute;
+  pointer-events: none;
   bottom: 10px;
   left: 50%;
   transform: translateX(-50%);
@@ -544,6 +604,10 @@ video {
   font-size: 18px;
 }
 
+@media (max-width: 768px) {
+    .video-container { width: min(100%, calc(max(200px, 100vh - 330px) * var(--aspect))); }
+}
+
 @media (max-width: 600px) {
     .outline-overlay {
         top: 70px;
@@ -556,10 +620,10 @@ video {
         flex-direction: column;
     }
 
-    .video-container {
-        max-width: none;
-        width: 100%;
-    }
+
+    .recorder-path { display: none; }
+    .recorder-title { font-size: 15px; }
+    .recorder-info { gap: 6px; flex-wrap: wrap; }
 
     .controls {
         display: flex;
