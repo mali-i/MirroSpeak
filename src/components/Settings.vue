@@ -1,81 +1,66 @@
 <template>
   <div class="settings-page">
-    <!-- Storage Path Section -->
-    <div class="settings-section">
-      <h3>Storage Location</h3>
-      <div class="selector-group">
-        <label>Current Path:</label>
+    <section class="settings-section" aria-labelledby="recording-files">
+      <h2 id="recording-files">录制文件</h2>
+      <div class="setting-row">
+        <span>保存位置</span>
         <div class="path-row">
-          <div class="path-value">{{ saveDirectory || 'Not selected' }}</div>
-          <button @click="selectDirectory" class="btn-secondary">Change Folder</button>
+          <span>{{ saveDirectory || '尚未选择文件夹' }}</span>
+          <button type="button" class="text-action" @click="selectDirectory">更改文件夹</button>
         </div>
       </div>
-    </div>
-
-    <!-- File Naming Section -->
-    <div class="settings-section mt-6">
-      <h3>File Naming</h3>
-      <div class="selector-group">
-        <label>Default Filename Prefix:</label>
-        <input 
-          v-model="defaultFilenamePrefix" 
-          @input="saveSettings" 
-          placeholder="e.g. video"
-          class="settings-input"
-        />
-        <p class="hint">Result: {{ defaultFilenamePrefix || 'video' }}_2026-01-29_12-00-00.mp4</p>
+      <div class="setting-row">
+        <label for="filename-prefix">文件名前缀</label>
+        <div>
+          <input id="filename-prefix" v-model="defaultFilenamePrefix" @input="saveSettings"
+            placeholder="video" aria-describedby="filename-example" />
+          <p id="filename-example">示例：{{ defaultFilenamePrefix.trim() || 'video' }}_{{ exampleTime }}.mp4</p>
+        </div>
       </div>
-    </div>
+    </section>
 
     <AISettings />
 
-    <!-- Device Settings Section -->
-    <div class="settings-section mt-6">
-      <h3>Device Settings</h3>
-      
-      <div class="device-selectors">
-        <div class="selector-group">
-          <label>Camera:</label>
-          <select v-model="selectedVideoDeviceId" @change="saveSettings">
-            <option v-for="device in videoDevices" :key="device.deviceId" :value="device.deviceId">
-              {{ device.label || `Camera ${videoDevices.indexOf(device) + 1}` }}
-            </option>
-          </select>
-        </div>
-        
-        <div class="selector-group">
-          <label>Microphone:</label>
-          <select v-model="selectedAudioDeviceId" @change="saveSettings">
-            <option v-for="device in audioDevices" :key="device.deviceId" :value="device.deviceId">
-              {{ device.label || `Microphone ${audioDevices.indexOf(device) + 1}` }}
-            </option>
-          </select>
-        </div>
-        
-        <button 
-          class="btn-refresh" 
-          @click="getDevices" 
-          title="Refresh Device List"
-          :class="{ 'spinning': isRefreshingDevices }"
-        >Refresh Devices</button>
-
-        <div v-if="statusMessage" class="status-message" :class="statusType">
-          {{ statusMessage }}
-        </div>
+    <section class="settings-section" aria-labelledby="devices-title">
+      <header>
+        <h2 id="devices-title">录制设备</h2>
+        <button class="text-action btn-refresh" :disabled="isRefreshingDevices" @click="getDevices">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M20 5v6h-6M4 19v-6h6M20 11a8 8 0 0 0-14-4M4 13a8 8 0 0 0 14 4"/>
+          </svg>
+          {{ isRefreshingDevices ? '正在刷新…' : '刷新设备' }}
+        </button>
+      </header>
+      <p v-if="statusMessage" role="status" :class="{ error: statusType === 'error' }">{{ statusMessage }}</p>
+      <div class="setting-row">
+        <label for="camera">摄像头</label>
+        <select id="camera" v-model="selectedVideoDeviceId" @change="saveSettings">
+          <option v-if="!videoDevices.length" disabled value="">未找到摄像头</option>
+          <option v-for="(device, index) in videoDevices" :key="device.deviceId" :value="device.deviceId">
+            {{ device.label || `摄像头 ${index + 1}` }}
+          </option>
+        </select>
       </div>
-      
-      <div class="preview-area">
-        <h4>Preview</h4>
-        <div class="video-container">
-          <video ref="videoPreview" autoplay muted playsinline></video>
-        </div>
+      <div class="setting-row">
+        <label for="microphone">麦克风</label>
+        <select id="microphone" v-model="selectedAudioDeviceId" @change="saveSettings">
+          <option v-if="!audioDevices.length" disabled value="">未找到麦克风</option>
+          <option v-for="(device, index) in audioDevices" :key="device.deviceId" :value="device.deviceId">
+            {{ device.label || `麦克风 ${index + 1}` }}
+          </option>
+        </select>
       </div>
-    </div>
+      <div class="setting-row">
+        <span>画面预览</span>
+        <video ref="videoPreview" aria-label="摄像头预览" autoplay muted playsinline></video>
+      </div>
+    </section>
   </div>
 </template>
 
 <script setup>
 import { ref, onMounted, onUnmounted, watch } from 'vue';
+import dayjs from 'dayjs';
 import AISettings from './AISettings.vue';
 
 const props = defineProps({
@@ -88,6 +73,7 @@ const videoDevices = ref([]);
 const audioDevices = ref([]);
 const selectedVideoDeviceId = ref('');
 const selectedAudioDeviceId = ref('');
+const exampleTime = dayjs().format('YYYY-MM-DD_HH-mm-ss');
 const defaultFilenamePrefix = ref('video');
 const isRefreshingDevices = ref(false);
 const videoPreview = ref(null);
@@ -166,10 +152,10 @@ const getDevices = async () => {
     }
     
     saveSettings();
-    showStatus(`Devices updated: ${videoDevices.value.length} cameras, ${audioDevices.value.length} microphones found`, 'success');
+    showStatus(`已找到 ${videoDevices.value.length} 个摄像头和 ${audioDevices.value.length} 个麦克风`, 'success');
   } catch (err) {
     console.error("Error getting devices:", err);
-    showStatus('Error refreshing devices: ' + err.message, 'error');
+    showStatus('刷新设备失败：' + err.message, 'error');
   } finally {
     isRefreshingDevices.value = false;
   }
@@ -230,162 +216,88 @@ onUnmounted(() => {
 
 <style scoped>
 .settings-page {
-  padding: 20px;
-  max-width: 800px;
+  container-type: inline-size;
+  max-width: 760px;
   margin: 0 auto;
+  color: var(--ink);
+  font-size: 14px;
+  line-height: 1.5;
 }
 
-.settings-section {
-  background: white;
-  padding: 24px;
-  border-radius: 8px;
-  box-shadow: 0 2px 4px rgba(0,0,0,0.05);
-}
+.settings-section { padding-bottom: 26px; }
+.settings-section + .settings-section { padding-top: 26px; border-top: 1px solid var(--line); }
 
-.path-row {
+.settings-page :deep(header) {
   display: flex;
   align-items: center;
-  gap: 12px;
-  width: 100%;
+  justify-content: space-between;
+  gap: 10px;
 }
-
-.path-value {
-  flex: 1;
-  padding: 10px 14px;
-  background: var(--canvas);
-  border: 1px solid var(--line);
-  border-radius: 6px;
-  font-family: monospace;
-  font-size: 13px;
+.settings-page :deep(h2) { margin: 0; font-size: 16px; font-weight: 600; }
+.settings-page :deep(p) {
+  margin: 6px 0 0;
+  color: var(--muted);
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+.settings-page :deep(.error), .settings-page :deep([role="alert"]) { color: var(--danger); }
+.settings-page :deep(.setting-row) {
+  display: grid;
+  grid-template-columns: minmax(132px, 25%) minmax(0, 1fr);
+  align-items: start;
+  gap: 16px;
+  margin-top: 16px;
+}
+.settings-page :deep(.setting-row > :first-child) {
+  line-height: 34px;
   color: var(--body-text);
-  word-break: break-all;
-  min-height: 38px;
-  display: flex;
-  align-items: center;
 }
-
-.btn-secondary {
-  padding: 0 16px;
-  height: 38px;
+.settings-page :deep(input), .settings-page :deep(select) {
+  width: 100%;
+  min-width: 0;
+  height: 34px;
+  padding: 0 10px;
   background: var(--surface);
   border: 1px solid var(--field-border);
   border-radius: 6px;
-  color: var(--accent);
-  cursor: pointer;
-  font-size: 13.5px;
-  font-weight: 500;
-  transition: all 0.2s;
-  white-space: nowrap;
+  color: var(--ink);
+  font: inherit;
+  text-overflow: ellipsis;
 }
-
-.btn-secondary:hover {
-  background: var(--accent-soft);
-  border-color: var(--accent-border);
-}
-
-.mt-6 {
-  margin-top: 1.5rem;
-}
-
-.device-selectors {
-  display: flex;
-  flex-direction: column;
-  gap: 15px;
-  margin-bottom: 20px;
-}
-
-.selector-group {
-  display: flex;
-  flex-direction: column;
-  gap: 5px;
-}
-
-.selector-group label {
-  font-weight: 600;
-  color: var(--muted);
-}
-
-.selector-group select, .settings-input {
-  padding: 10px;
-  border-radius: 6px;
-  border: 1px solid var(--field-border);
-  font-size: 14px;
-}
-
-.settings-input:focus {
-  outline: none;
+.settings-page :deep(:is(input, select):focus) {
+  outline: 2px solid var(--accent-border);
+  outline-offset: 0;
   border-color: var(--accent);
-  box-shadow: 0 0 0 2px var(--accent-soft);
 }
-
-.hint {
-  font-size: 12px;
-  color: var(--caption);
-  margin: 0;
-}
-
-.btn-refresh {
-  padding: 10px;
-  background: var(--subtle);
-  border: 1px solid var(--field-border);
-  border-radius: 6px;
-  cursor: pointer;
+.path-row {
   display: flex;
   align-items: center;
-  justify-content: center;
-  gap: 8px;
-  font-weight: 500;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  min-height: 34px;
+  gap: 4px 16px;
+  overflow-wrap: anywhere;
 }
-
-.btn-refresh:hover {
-  background: var(--accent-soft);
+.path-row span { flex: 1 1 160px; }
+.text-action {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  border: 0;
+  padding: 3px 0;
+  background: transparent;
   color: var(--accent);
-}
-
-.btn-refresh.spinning {
-  opacity: 0.7;
-  pointer-events: none;
-}
-
-.status-message {
-  margin-top: 5px;
-  padding: 8px 12px;
-  border-radius: 6px;
+  font: inherit;
   font-size: 13px;
-  text-align: center;
+  cursor: pointer;
 }
+.text-action:hover { color: var(--accent-hover); text-decoration: underline; }
+.text-action:disabled { color: var(--caption); cursor: default; }
+video { display: block; width: min(100%, 360px); aspect-ratio: 16/9; background: #111; border-radius: 6px; object-fit: cover; }
 
-.status-message.success {
-  background-color: var(--accent-soft);
-  color: var(--accent-hover);
-  border: 1px solid var(--accent-border);
-}
-
-.status-message.error {
-  background-color: var(--danger-soft);
-  color: var(--danger-hover);
-  border: 1px solid var(--danger-border);
-}
-
-.status-message.info {
-  background-color: var(--accent-soft);
-  color: var(--accent-hover);
-  border: 1px solid var(--accent-border);
-}
-
-.video-container {
-  width: 100%;
-  max-width: 480px;
-  aspect-ratio: 16/9;
-  background: #000;
-  border-radius: 8px;
-  overflow: hidden;
-  margin-top: 10px;
-}
-
-video {
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
+@container (max-width: 520px) {
+  .settings-page :deep(.setting-row) { grid-template-columns: minmax(0, 1fr); gap: 6px; }
+  .settings-page :deep(.setting-row > :first-child) { line-height: 1.5; }
+  .path-row { min-height: 0; }
 }
 </style>
