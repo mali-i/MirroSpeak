@@ -4,7 +4,7 @@ export function createAnalysisPlan(model, videoUrl) {
   getModelProfile(model);
   return {
     model,
-    method: '直接理解画面与声音',
+    method: videoUrl?.trim() ? '通过链接读取原视频' : '本地原视频直传',
     steps: [
       { id: 'validate', label: '校验视频' },
       { id: 'prepare', label: '准备素材' },

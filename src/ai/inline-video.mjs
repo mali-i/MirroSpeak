@@ -1,9 +1,9 @@
 import { readFile, stat } from 'node:fs/promises';
+import { needsVideoLink } from './video-input.mjs';
 
-// Base64 encodes each group of up to three bytes as four characters.
 function checkSize(bytes) {
-  if (4 * Math.ceil(bytes / 3) >= 10_000_000) {
-    throw new Error('原视频编码后达到或超过 10 MB，未发送。请在「选项与说明」填写同一原视频的 HTTPS 公网链接。');
+  if (needsVideoLink(bytes)) {
+    throw new Error('原视频编码后达到或超过 10 MB，未发送。请填写同一原视频的 HTTPS 公网链接。');
   }
 }
 

@@ -1,3 +1,4 @@
+import { videoInputIssue } from './video-input.mjs';
 import { readingChunks } from '../tts/text.mjs';
 import { synthesize } from '../tts/service.mjs';
 import { isSecureStorageAvailable } from './storage-security.mjs';
@@ -101,8 +102,9 @@ export function registerAI({ withDirectoryAccess, getDirectoryAccessForPath, fet
     return withDirectoryAccess(target, async () => {
       const filePath = await checkedPath(target);
       const hash = await fingerprint(filePath, signal, onProgress);
-      const { birthtime } = await fs.promises.stat(filePath);
+      const { birthtime, size } = await fs.promises.stat(filePath);
       const record = identify(records(), hash, filePath);
+      record.sizeBytes = size;
       record.name = path.basename(filePath);
       record.recordedAt ||= birthtime.toISOString();
       writeRecord(record);
@@ -274,9 +276,14 @@ export function registerAI({ withDirectoryAccess, getDirectoryAccessForPath, fet
     const record = records().find(item => item.id === id);
     if (!record) throw new Error('未找到报告。');
     // Never play a replacement file against old timestamps.
-    let available = false;
-    try { available = await withDirectoryAccess(record.path, async () => (await fingerprint(await checkedPath(record.path))) === record.hash); } catch { /* missing or no longer authorized */ }
-    return { ...record, missing: !available };
+    let sizeBytes;
+    try {
+      sizeBytes = await withDirectoryAccess(record.path, async () => {
+        const file = await checkedPath(record.path);
+        if (await fingerprint(file) === record.hash) return (await fs.promises.stat(file)).size;
+      });
+    } catch { /* missing or no longer authorized */ }
+    return { ...record, sizeBytes, missing: sizeBytes == null };
   });
   handle('relink', async ({ id }) => {
     const record = records().find(item => item.id === id);
@@ -289,7 +296,7 @@ export function registerAI({ withDirectoryAccess, getDirectoryAccessForPath, fet
     try {
       if (await fingerprint(filePath) !== record.hash) throw new Error('文件内容与原视频不一致。剪辑或转码后的视频不能复用旧时间点。');
       database.set('access', [...database.get('access', []).filter(item => item.path !== filePath), access]);
-      const updated = { ...record, path: filePath, name: path.basename(filePath) };
+      const updated = { ...record, path: filePath, name: path.basename(filePath), sizeBytes: (await fs.promises.stat(filePath)).size };
       writeRecord(updated);
       return updated;
     } finally { stop(); }
@@ -317,7 +324,8 @@ export function registerAI({ withDirectoryAccess, getDirectoryAccessForPath, fet
       const record = await resolve(filePath, controller.signal, info => progress({ stage: 'validate', message: '正在校验视频身份…', ...info, unit: 'bytes' }));
       return await withDirectoryAccess(record.path, async () => {
         const stats = await fs.promises.stat(record.path);
-        if (stats.size > 2 * 1024 ** 3) throw new Error('首版支持最大 2 GB 的视频。');
+        const issue = videoInputIssue({ model, duration, bytes: stats.size, videoUrl });
+        if (issue) throw new Error(issue);
         const report = await analyze({ apiKey, baseUrl, videoUrl, model, filePath: record.path, duration, signal: controller.signal, progress, onInvalidResponse: (response, inputMetadata) => {
           const current = records().find(item => item.id === record.id) || record;
           writeRecord({ ...current, pendingAnalysis: { response, ...inputMetadata, duration, model, baseUrl, promptVersion: analysisPromptVersion, sourceHash: record.hash, createdAt: new Date().toISOString() } });

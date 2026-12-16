@@ -6,7 +6,7 @@
         <div class="player-pane">
           <div class="player-stage">
           <div class="video-title" :title="record?.name || video.name">{{ record?.name || video.name || '个人笔记' }}</div>
-          <video v-if="source && !record?.missing" :key="source" ref="player" :src="source" controls autoplay playsinline @timeupdate="playbackUpdate" @seeking="annotationsPanel?.resetPlayback()" @seeked="playbackUpdate" @play="videoStarted" @loadedmetadata="loaded" @error="mediaError" />
+          <video v-if="source && !record?.missing" :key="source" ref="player" :src="source" controls autoplay playsinline @timeupdate="playbackUpdate" @seeking="annotationsPanel?.resetPlayback()" @seeked="playbackUpdate" @play="videoStarted" @loadedmetadata="loaded" @durationchange="loaded" @error="mediaError" />
           <div v-else-if="record?.missing" class="missing video-missing">
             <strong>原视频未找到</strong>
             <p>已有笔记、原字幕和批注仍可查看，选择原文件即可恢复播放。</p>
@@ -28,28 +28,32 @@
               <span class="ai-output-hint">内容梳理 · 素材提炼</span>
             </div>
             <p v-if="!previewPlan || !savedAISettings?.hasKey" class="setup-hint" role="status">{{ settingsError || '请先在设置中配置模型和 API Key。' }}</p>
-            <details class="ai-options advanced-options">
-              <summary>选项与说明<span v-if="videoUrl.trim()" class="option-state">使用视频链接</span></summary>
-              <div class="option-content">
-                <label for="analysis-video-url" class="url-label">原视频链接 <span class="optional">可选</span></label>
-                <input id="analysis-video-url" v-model="videoUrl" type="url" :disabled="busy" placeholder="https://…" />
-                <p>填写与当前视频一致、包含音轨的有效公网链接，模型将直接读取原视频。</p>
-              </div>
-            <details class="ai-options processing-details">
-              <summary>处理与费用说明</summary>
-              <div class="option-content">
-                <p>视频及音轨将发送至阿里云百炼，费用计入你的账户。笔记与编辑保存在本机。</p>
-                <p>原视频直接提交，Base64 编码后须小于 10 MB。超限请填写原视频链接。本地文件最大 2 GB，时长受模型限制。</p>
-                <p v-if="previewPlan">本次方式：{{ previewPlan.method }}</p>
-                <p class="endpoint">服务地址：{{ endpoint }}</p>
-              </div>
-            </details>
-            </details>
-            <div class="ai-compose-footer">
-              <label class="analysis-consent"><input ref="analysisConsent" v-model="consent" type="checkbox" :disabled="busy" /><span>同意发送视频及音轨至百炼分析，可能产生费用</span></label>
+            <template v-if="record && !record.missing">
+              <p class="input-summary">
+                {{ limitIssue ? '超出分析限制' : videoUrl.trim() ? '通过链接读取' : linkRequired ? '需要视频链接' : '原视频直传' }}
+                <span v-if="record.sizeBytes != null"> · {{ (record.sizeBytes / 1e6).toFixed(2) }} MB</span>
+                <span v-if="duration"> · {{ time(duration * 1000) }}</span>
+                <SettingsHelp label="视频限制与计费说明">
+                  原视频不转码，直传须在 Base64 编码后小于 10 MB（原文件约 7.5 MB 以下）。公网链接支持最大 2 GB。
+                  <template v-if="profile">当前模型最长支持 {{ profile.maxVideoHours }} 小时。</template>
+                  画面和声音分别计费，笔记保存在本机。
+                </SettingsHelp>
+              </p>
+              <details v-if="!limitIssue" class="ai-options" :open="linkRequired">
+                <summary>原视频链接<span class="option-state">{{ linkRequired ? '必填' : '可选' }}</span></summary>
+                <div class="option-content">
+                  <input id="analysis-video-url" v-model="videoUrl" type="url" aria-label="原视频链接" :required="linkRequired" :disabled="busy" placeholder="https://…" autocomplete="off" />
+                  <p>模型将读取链接中的视频，请确保与本地原片一致且链接有效。应用不会自动上传到云存储。</p>
+                </div>
+              </details>
+              <p v-if="inputIssue" class="input-issue" role="status">{{ inputIssue }}</p>
+              <p v-if="savedAISettings?.baseUrl" class="endpoint">服务地址：{{ endpoint }}</p>
+            </template>
+            <div v-if="!limitIssue" class="ai-compose-footer">
+              <label class="analysis-consent"><input ref="analysisConsent" v-model="consent" type="checkbox" :disabled="busy || !!inputIssue || record?.missing" /><span>{{ videoUrl.trim() || linkRequired ? '同意提交链接，由百炼读取原视频' : '同意将原视频发送至百炼' }}，可能产生费用</span></label>
               <div class="analysis-actions">
                 <button v-if="busy" class="cancel-analysis" :disabled="cancelRequested" @click="cancel">{{ cancelRequested ? '正在取消…' : '取消' }}</button>
-                <button class="generate-notes" :disabled="busy || loading || !previewPlan || !savedAISettings?.hasKey || !consent || !duration || record?.missing" @click="analyze">{{ busy ? '分析中…' : report ? '重新生成' : '生成笔记' }}</button>
+                <button class="generate-notes" :disabled="busy || loading || !!inputIssue || !record || !previewPlan || !savedAISettings?.hasKey || !consent || !duration || record?.missing" @click="analyze">{{ busy ? '分析中…' : report ? '重新生成' : '生成笔记' }}</button>
               </div>
               <small v-if="report" class="version-hint">重新生成会保留现有笔记，新增一个版本。</small>
             </div>
@@ -192,6 +196,9 @@ function playbackUpdate(event) {
   if (!video.paused && !video.seeking) annotationsPanel.value?.playback(video.currentTime);
 }
 function seekAnnotation(ms) { if (player.value) { player.value.pause(); player.value.currentTime = ms / 1000; } }
+import SettingsHelp from './SettingsHelp.vue';
+import { needsVideoLink, videoInputIssue, videoLimitIssue } from '../ai/video-input.mjs';
+import { getModelProfile } from '../ai/models.mjs';
 import AnalysisProgress from './AnalysisProgress.vue';
 import { savedAISettings, refreshAISettings } from '../ai/settings-state.mjs';
 import { applyProgress, createAnalysisPlan } from '../ai/progress.mjs';
@@ -215,6 +222,14 @@ const previewPlan = computed(() => {
   catch { return null; }
 });
 const videoUrl = ref('');
+const profile = computed(() => previewPlan.value && getModelProfile(previewPlan.value.model));
+const linkRequired = computed(() => needsVideoLink(record.value?.sizeBytes));
+const input = computed(() => profile.value && !record.value?.missing
+  ? { model: profile.value.id, duration: duration.value, bytes: record.value?.sizeBytes, videoUrl: videoUrl.value }
+  : null);
+const limitIssue = computed(() => input.value && videoLimitIssue(input.value));
+const inputIssue = computed(() => input.value && videoInputIssue(input.value));
+watch([videoUrl, endpoint], () => { consent.value = false; });
 let mounted = true;
 const report = computed(() => record.value?.reports.find(item => item.id === version.value));
 const reportVersion = computed(() => {
@@ -277,7 +292,7 @@ function openPanel(panel) {
 }
 function showAnalysisSetup() {
   analysisSetup.value?.scrollIntoView({ block: 'nearest' });
-  const focusTarget = analysisConsent.value?.disabled ? analysisSetup.value : analysisConsent.value;
+  const focusTarget = !analysisConsent.value || analysisConsent.value.disabled ? analysisSetup.value : analysisConsent.value;
   focusTarget?.focus({ preventScroll: true });
 }
 async function useAsScript(answer) {
@@ -318,12 +333,14 @@ async function analyze() {
   try {
     await refreshAISettings(window.electronAPI);
     if (!previewPlan.value) throw new Error('请在设置中选择支持的模型并保存配置。');
+    if (inputIssue.value) throw new Error(inputIssue.value);
+    if (!consent.value) throw new Error('服务地址已更新，请确认后重新勾选。');
     task.value = applyProgress(task.value, { plan: previewPlan.value });
     const value = await call('analyze', { filePath: record.value.path, duration: duration.value, videoUrl: videoUrl.value.trim() }); if (mounted) { assign(value); if (task.value?.status !== 'complete') task.value = applyProgress(task.value, { stage: 'complete', status: 'complete', message: '个人笔记已保存。', finishedAt: Date.now() }); emit('updated'); } }
   catch (e) { if (mounted) { recoverable.value = !!e.recoverable; if (task.value?.status !== 'cancelled') error.value = e.message; if (task.value?.status === 'running') task.value = applyProgress(task.value, { status: 'failed', message: '处理未完成，请查看下方错误。', finishedAt: Date.now() }); status.value = ''; } }
   finally { busy.value = false; consent.value = false; }
 }
-async function cancel() { cancelRequested.value = true; try { await call('cancel'); if (busy.value && task.value?.status === 'running') task.value = applyProgress(task.value, { message: '正在停止任务并清理临时文件，请稍候…' }); } catch (e) { error.value = e.message; cancelRequested.value = false; } }
+async function cancel() { cancelRequested.value = true; try { await call('cancel'); if (busy.value && task.value?.status === 'running') task.value = applyProgress(task.value, { message: '正在停止分析，请稍候…' }); } catch (e) { error.value = e.message; cancelRequested.value = false; } }
 async function recover() { recovering.value = true; try { assign(await call('recover', { id: record.value.id })); error.value = ''; task.value = null; status.value = '已从本地响应恢复笔记，未调用模型。'; emit('updated'); } catch (e) { error.value = e.message; } finally { recovering.value = false; } }
 function openSection(id) { document.getElementById(id)?.scrollIntoView({ behavior: 'smooth', block: 'start' }); }
 function openTopic(index) { document.getElementById(`topic-${index}`)?.scrollIntoView({ behavior: 'smooth', block: 'start' }); }
@@ -410,8 +427,9 @@ button, select { padding: 8px 12px; border: 1px solid #d4dfda; border-radius: 6p
 .ai-compose .ai-description { margin: 6px 0 14px; font-size: 12px; color: #7b8796; }
 .ai-compose .setup-hint { font-size: 12px; margin: 0 0 12px; }
 .ai-options { border: 0; }
-.advanced-options { margin-top: 10px; }
-.processing-details { margin-top: 0; }
+.ai-compose .input-summary { font-size: 13px; color: #24583f; margin: 6px 0 0; }
+.ai-compose .input-issue { margin: 4px 0 8px; color: #92400e; font-size: 12px; }
+.ai-compose .endpoint { margin: 0; font-size: 11px; }
 .ai-options summary { padding: 10px 0; font-size: 12px; color: #64748b; cursor: pointer; }
 .optional, .option-state { margin-left: 8px; font-size: 11px; color: #94a3b8; }
 .option-state { color: #25815a; }

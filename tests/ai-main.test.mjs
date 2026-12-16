@@ -76,6 +76,8 @@ test('IPC lifecycle: private key, report versions, edits, relocation, and provid
     const filePath = path.join(dir, 'original.mp4');
     await fs.writeFile(filePath, 'video');
     const original = (await invoke('open', { filePath })).data;
+    assert.equal(original.sizeBytes, 5);
+    assert.equal((await invoke('open', { id: original.id })).data.sizeBytes, 5);
     const created = await invoke('annotation-save', { id: original.id, annotation: { timeMs: 2000, text: '出处来自微博', links: [{ url: 'https://weibo.com/example', title: '原微博' }] } });
     assert.equal(created.success, true, created.error);
     const annotation = created.data[0];
