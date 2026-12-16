@@ -2,7 +2,7 @@
   <div class="notes-overlay" @click.self="close">
     <section class="notes-dialog" aria-label="视频与个人笔记" role="dialog" aria-modal="true">
       <button class="close-button" aria-label="关闭" title="关闭" @click="close">×</button>
-      <div class="workspace" :class="{ 'workspace-conversation': showProject || showChat }">
+      <div class="workspace" :class="{ 'workspace-conversation': showChat }">
         <div class="player-pane">
           <div class="player-stage">
           <div class="video-title" :title="record?.name || video.name">{{ record?.name || video.name || '个人笔记' }}</div>
@@ -30,7 +30,6 @@
             <button type="button" :aria-pressed="activePanel === 'notes'" @click="openPanel('notes')">笔记</button>
             <button type="button" :aria-pressed="activePanel === 'text'" @click="openPanel('text')">视频正文{{ subtitleDirty ? ' •' : '' }}</button>
             <button type="button" :aria-pressed="showChat" @click="openPanel('chat')">问 AI</button>
-            <button type="button" :aria-pressed="showProject" @click="openPanel('project')">口播</button>
             <button type="button" class="analysis-tab" :aria-pressed="activePanel === 'analysis'" @click="openPanel('analysis')">
               <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" aria-hidden="true"><path d="m10 4 2.5 7L20 14l-7.5 2.5L10 23l-2.5-6.5L1 14l6.5-3zM19 1v8m-4-4h8"/></svg>
               {{ busy ? '分析中…' : 'AI 分析' }}
@@ -98,14 +97,10 @@
             <p v-else class="prose subtitle-text">{{ originalSubtitle }}</p>
           </section>
           <RecordingChat v-if="record && chatOpened" v-show="showChat" ref="chatPanel"
-            :key="record.id" :active="showChat" :video-id="record.id" :video-name="record.name"
+            :key="record.id" :active="showChat" :video-id="record.id"
             :report="report" :report-version="reportVersion" :has-subtitle="!!originalSubtitle"
             :has-key="savedAISettings?.hasKey" :can-prepare="!record.missing" :get-voice-position="pauseForVoice"
-            @prepare="showAnalysisSetup" @use-script="useAsScript" />
-          <SpeakingProject v-if="record && projectOpened" v-show="showProject" ref="projectPanel"
-            :key="record.id" :active="showProject" :video-id="record.id" :report="report" :has-key="savedAISettings?.hasKey"
-            :has-subtitle="!!originalSubtitle"
-            @updated="emit('updated')" @open-recording="openRecording" @record-script="recordScript" />
+            @prepare="showAnalysisSetup" />
           <div v-if="report" v-show="activePanel === 'notes'" class="report-tools">
             <label class="version-control"><span>版本</span><select aria-label="笔记版本" :value="version" :disabled="busy" @change="version = $event.target.value">
               <option v-for="(item, index) in record.reports.filter(item => item.schemaVersion === 2)" :key="item.id" :value="item.id">{{ index + 1 }} · {{ new Date(item.createdAt).toLocaleString() }}{{ item.editedAt ? ' · 已编辑' : '' }}</option>
@@ -188,7 +183,6 @@ import { subtitleText } from '../ai/subtitles.mjs';
 import { createReadingPlayer } from '../tts/playback.mjs';
 import VideoFrame from './VideoFrame.vue';
 import VideoAnnotations from './VideoAnnotations.vue';
-import SpeakingProject from './SpeakingProject.vue';
 import RecordingChat from './RecordingChat.vue';
 const currentTime = ref(0), annotationsPanel = ref(null);
 function playbackUpdate(event) {
@@ -204,14 +198,12 @@ import AnalysisProgress from './AnalysisProgress.vue';
 import { savedAISettings, refreshAISettings } from '../ai/settings-state.mjs';
 import { applyProgress, createAnalysisPlan } from '../ai/progress.mjs';
 const task = ref(null), cancelRequested = ref(false), recoverable = ref(false), recovering = ref(false);
-const props = defineProps({ video: { type: Object, required: true }, startInProject: Boolean });
-const emit = defineEmits(['close', 'updated', 'open-recording', 'record-script']);
-const projectPanel = ref(null), chatPanel = ref(null);
+const props = defineProps({ video: { type: Object, required: true } });
+const emit = defineEmits(['close', 'updated']);
+const chatPanel = ref(null);
 const chatOpened = ref(false);
 const analysisSetup = ref(null), analysisConsent = ref(null);
-const projectOpened = ref(props.startInProject);
-const activePanel = ref(props.startInProject ? 'project' : 'notes');
-const showProject = computed(() => activePanel.value === 'project');
+const activePanel = ref('notes');
 const showChat = computed(() => activePanel.value === 'chat');
 const subtitleDraft = ref(null), subtitleInput = ref(null), subtitleEditButton = ref(null), savingSubtitle = ref(false);
 const subtitleError = ref(''), subtitleStatus = ref('');
@@ -285,14 +277,12 @@ function canLeave() {
   if (busy.value || recovering.value) { error.value = '请等待当前分析任务结束。'; return false; }
   return (!annotationsPanel.value || annotationsPanel.value.canLeave())
     && (!chatPanel.value || chatPanel.value.canLeave())
-    && (!projectPanel.value || projectPanel.value.canLeave())
     && !savingSubtitle.value
     && (!subtitleDirty.value || window.confirm('视频正文有未保存的修改，确定离开？'));
 }
 function close() { if (canLeave()) emit('close'); }
 function openPanel(panel) {
   if (panel !== 'notes') reader.stop();
-  if (panel === 'project') projectOpened.value = true;
   if (panel === 'chat') chatOpened.value = true;
   activePanel.value = panel;
 }
@@ -302,11 +292,6 @@ async function showAnalysisSetup() {
   analysisSetup.value?.scrollTo(0, 0);
   const focusTarget = !analysisConsent.value || analysisConsent.value.disabled ? analysisSetup.value : analysisConsent.value;
   focusTarget?.focus();
-}
-async function useAsScript(answer) {
-  projectOpened.value = true;
-  await nextTick();
-  if (projectPanel.value?.useAsScript(answer)) openPanel('project');
 }
 async function editSubtitle() {
   subtitleStatus.value = '';
@@ -336,8 +321,6 @@ async function saveSubtitle() {
     savingSubtitle.value = false;
   }
 }
-function openRecording(item) { if (canLeave()) emit('open-recording', item); }
-function recordScript(target) { if (canLeave()) emit('record-script', target); }
 async function relink() { try { const value = await call('relink', { id: record.value.id }); if (value) { assign(value); duration.value = 0; error.value = ''; emit('updated'); } } catch (e) { error.value = e.message; } }
 async function analyze() {
   busy.value = true; cancelRequested.value = false; error.value = ''; status.value = '';
@@ -360,7 +343,7 @@ async function exportNotes() { try { if (await call('export', { id: record.value
 async function saveFrame(index, image) { try { await call('frame', { id: record.value.id, reportId: version.value, index, image }); } catch (e) { error.value = `画面保存失败：${e.message}`; } }
 const unsubscribe = window.electronAPI.onAIProgress(update => { if (!busy.value) return; if (typeof update === 'string') task.value = applyProgress(task.value, { message: update }); else task.value = applyProgress(task.value, update); });
 onMounted(async () => { try { try { await refreshAISettings(window.electronAPI); settingsError.value = previewPlan.value ? '' : '请在设置中选择支持的模型并保存配置。'; } catch (e) { settingsError.value = e.message; } assign(await call('open', props.video.id ? { id: props.video.id } : { filePath: props.video.path }));
-  if (!props.startInProject && !report.value) {
+  if (!report.value) {
     if (originalSubtitle.value) openPanel('text');
     else if (!record.value.missing || recoverable.value) openPanel('analysis');
   }

@@ -6,7 +6,6 @@ import { contextBridge, ipcRenderer } from 'electron';
 contextBridge.exposeInMainWorld('electronAPI', {
   ai: (action, data) => {
     const allowed = ['settings', 'configure', 'forget-key', 'test', 'open', 'relink', 'cancel', 'analyze', 'save', 'export', 'frame', 'recover', 'annotation-save', 'annotation-delete', 'annotation-link', 'subtitle-save', 'tts', 'tts-cancel',
-      'project-open', 'project-create', 'project-attach', 'project-remove', 'project-script', 'project-chat', 'project-chat-cancel',
       'video-chat-open', 'video-chat', 'video-chat-cancel', 'video-voice-start', 'video-voice-stop'];
     if (!allowed.includes(action)) return Promise.reject(new Error('Unknown AI action'));
     return ipcRenderer.invoke(`ai:${action}`, data);

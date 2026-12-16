@@ -2,22 +2,19 @@
   <div class="outline-panel" :class="{ 'is-disabled': disabled }">
     <div class="outline-header">
       <div class="title-copy">
-        <span>{{ scriptTarget ? scriptTarget.title : '录制前整理表达顺序' }}</span>
+        <span>录制前整理表达顺序</span>
       </div>
     </div>
     <div class="outline-content">
-      <div v-if="scriptTarget" class="recording-script" role="region" aria-label="口播脚本" tabindex="0">{{ scriptTarget.script.text }}</div>
-      <textarea v-else
+      <textarea
         v-model="outlineText" 
         class="outline-textarea"
         :disabled="disabled"
       ></textarea>
     </div>
     <div class="outline-footer">
-      <span>{{ (scriptTarget ? scriptTarget.script.text : outlineText).length }} 字</span>
+      <span>{{ outlineText.length }} 字</span>
       <div class="outline-footer-actions">
-        <button v-if="scriptTarget" type="button" class="btn-clear" :disabled="disabled" @click="$emit('clear-script')">退出带稿录制</button>
-        <template v-else>
         <button
           type="button"
           @click="clearOutline"
@@ -28,7 +25,6 @@
           清空
         </button>
         <span>{{ disabled ? '录制中锁定' : '自动保存' }}</span>
-        </template>
       </div>
     </div>
   </div>
@@ -38,13 +34,11 @@
 import { ref, onMounted, watch } from 'vue';
 
 defineProps({
-  scriptTarget: Object,
   disabled: {
     type: Boolean,
     default: false
   }
 });
-defineEmits(['clear-script']);
 
 const outlineText = ref('');
 
@@ -75,7 +69,6 @@ watch(outlineText, () => {
 </script>
 
 <style scoped>
-.recording-script { flex: 1; min-height: 0; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; padding: 10px 12px; line-height: 1.9; color: #2c3e50; }
 .outline-panel {
   flex: 0 0 320px;
   background: rgba(255, 255, 255, 0.75);

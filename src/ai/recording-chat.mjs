@@ -16,11 +16,11 @@ export function sourceReferences(materials) {
   return materials.map(({ text, ...reference }) => reference);
 }
 
-export function chatTurn({ id = randomUUID(), question, sources, mode }, answer) {
+function chatTurn({ id = randomUUID(), question, sources, mode }, answer) {
   return { id, question, answer, sources, ...(mode && { mode }) };
 }
 
-export function videoChats(database, videos, projects) {
+export function videoChats(database, videos) {
   const sessions = () => database.get('videoChats', []);
   const history = videoId => sessions().find(item => item.videoId === videoId)?.turns || [];
   const recentHistory = videoId => history(videoId).slice(-8);
@@ -34,16 +34,12 @@ export function videoChats(database, videos, projects) {
     recentHistory,
     open(videoId) {
       requireVideo(videoId);
-      return {
-        turns: history(videoId),
-        recordings: projects.describe(projects.forVideo(videoId))?.recordings || [],
-      };
+      return { turns: history(videoId) };
     },
     context({ videoId, reportId, subtitleVideoIds = [], question }) {
       const current = requireVideo(videoId);
-      const project = projects.forVideo(videoId);
       if (!Array.isArray(subtitleVideoIds) || new Set(subtitleVideoIds).size !== subtitleVideoIds.length
-          || subtitleVideoIds.some(id => id !== videoId && !project?.recordings.some(item => item.videoId === id))) {
+          || subtitleVideoIds.some(id => id !== videoId)) {
         throw new Error('选择的原字幕无效。');
       }
       if (!reportId && !subtitleVideoIds.includes(videoId)) throw new Error('请先为当前视频生成笔记或添加原字幕。');
@@ -51,7 +47,7 @@ export function videoChats(database, videos, projects) {
         throw new Error('问题不能为空，最多 4000 字。');
       }
       const reports = reportId ? [reportMaterial(current, reportId)] : [];
-      const subtitles = subtitleVideoIds.map(id => subtitleMaterial(video(id)));
+      const subtitles = subtitleVideoIds.length ? [subtitleMaterial(current)] : [];
       return {
         question: question.trim(),
         context: {

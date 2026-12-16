@@ -140,7 +140,6 @@
                 <button class="rename-cancel" type="button" :disabled="renamePending" @click="cancelRename">Cancel</button>
               </form>
               <div v-else class="video-name" :title="video.name">{{ video.name }}</div>
-              <button v-if="video.projectTitle" type="button" class="project-link" @click="playVideo(video, true)">{{ video.projectTitle }}</button>
               <div class="video-date-row">
                 <div class="video-date">{{ formatDate(video.createdAt) }}</div>
                 <div v-if="renamingPath !== video.path" class="video-menu" @click.stop>
@@ -209,7 +208,6 @@
           <div v-else class="video-name" :title="video.name">
             {{ video.name }}
           </div>
-          <button v-if="video.projectTitle" type="button" class="project-link" @click="playVideo(video, true)">{{ video.projectTitle }}</button>
           <div class="video-date-row">
             <div class="video-date">{{ formatDate(video.createdAt) }}</div>
             <div v-if="renamingPath !== video.path" class="video-menu" @click.stop>
@@ -272,8 +270,8 @@
     </div>
     
     <VideoNotes v-if="selectedVideo" :key="selectedVideo.id || selectedVideo.path"
-      :video="selectedVideo" :start-in-project="selectedProjectView" @close="closeModal"
-      @updated="loadVideos" @open-recording="openRecording" @record-script="emit('record-script', $event)" />
+      :video="selectedVideo" @close="closeModal"
+      @updated="loadVideos" />
 
   </div>
 </template>
@@ -285,11 +283,9 @@ import VideoNotes from './VideoNotes.vue';
 const props = defineProps({
   directory: String
 });
-const emit = defineEmits(['record-script']);
 
 const videos = ref([]);
 const selectedVideo = ref(null);
-const selectedProjectView = ref(false);
 const renamingPath = ref('');
 const renameValue = ref('');
 const renamePending = ref(false);
@@ -435,12 +431,10 @@ const getVideoUrl = (path) => {
   }
 };
 
-const playVideo = (video, inProject = false) => {
+const playVideo = (video) => {
     openMenuPath.value = '';
-    selectedProjectView.value = inProject;
     selectedVideo.value = video;
 };
-const openRecording = (item) => playVideo({ id: item.videoId, name: item.name }, true);
 
 const toggleMenu = (videoPath) => {
   openMenuPath.value = openMenuPath.value === videoPath ? '' : videoPath;
@@ -565,8 +559,6 @@ defineExpose({ refresh: loadVideos });
 </script>
 
 <style scoped>
-.project-link { display: block; max-width: 100%; margin-top: 4px; padding: 0; color: #24583f; background: none; border: 0; font: inherit; font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; cursor: pointer; }
-.project-link:hover { text-decoration: underline; }
 .gallery {
     width: 100%;
 }

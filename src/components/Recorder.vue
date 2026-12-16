@@ -4,7 +4,6 @@
       <div class="recorder-heading">
         <span class="recorder-title">New Recording</span>
         <span class="recorder-path">{{ saveDirectory }}</span>
-        <span v-if="scriptTarget" class="recorder-path">口播 · {{ scriptTarget.title }}</span>
       </div>
       <button
         type="button"
@@ -32,8 +31,6 @@
           v-if="isOutlineOpen"
           class="outline-overlay"
           :disabled="isRecording"
-          :script-target="scriptTarget"
-          @clear-script="emit('clear-script')"
         />
       </div>
 
@@ -61,16 +58,15 @@
 </template>
 
 <script setup>
-import { ref, onMounted, onUnmounted, onActivated, onDeactivated, computed, watch } from 'vue';
+import { ref, onMounted, onUnmounted, onActivated, onDeactivated, computed } from 'vue';
 import dayjs from 'dayjs';
 import OutlinePanel from './OutlinePanel.vue';
 
 const props = defineProps({
   saveDirectory: String,
-  scriptTarget: Object,
 });
 
-const emit = defineEmits(['video-saved', 'clear-script']);
+const emit = defineEmits(['video-saved']);
 
 const videoPreview = ref(null);
 const stream = ref(null);
@@ -84,9 +80,6 @@ const filenamePrefix = ref('video');
 const isOutlineOpen = ref(false);
 let statusTimer;
 let cameraRequest = 0;
-watch(() => props.scriptTarget, target => {
-  if (target) isOutlineOpen.value = true;
-}, { immediate: true });
 
 // Devices
 const selectedVideoDeviceId = ref('');
@@ -147,10 +140,6 @@ const startRecording = () => {
 
   recordedChunks.value = [];
   const directory = props.saveDirectory;
-  const recordingTarget = props.scriptTarget && {
-    projectId: props.scriptTarget.projectId,
-    scriptVersionId: props.scriptTarget.script.id,
-  };
   
   // Try to use MP4 format, fallback to WebM if not supported
   let mimeType = 'video/webm;codecs=vp9';
@@ -202,15 +191,10 @@ const startRecording = () => {
         buffer,
         filename,
         directory,
-        recordingTarget,
       });
       
       if (result.success) {
-        if (result.associationError) {
-          showStatus(`视频已保存。加入口播失败，可在画廊手动加入。${result.associationError}`, 'error', 0);
-        } else {
-          showStatus(recordingTarget ? '视频已保存到画廊并加入这条口播。' : 'Video saved successfully! ✅', 'success', 3000);
-        }
+        showStatus('Video saved successfully! ✅', 'success', 3000);
         emit('video-saved');
       } else {
         showStatus(`Failed to save video: ${result.error}`, 'error', 5000);

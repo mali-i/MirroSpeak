@@ -40,18 +40,13 @@ test('IPC lifecycle: private key, report versions, edits, relocation, and provid
       b.onResolve({ filter: /^(electron|electron-store)$/ }, args => ({ path: args.path, namespace: 'mock' }));
       b.onLoad({ filter: /.*/, namespace: 'mock' }, args => ({ contents: args.path === 'electron' ? electron : store }));
     } }] });
-    const { registerAI, galleryProjectIndex, movedVideo } = await import(path.join(dir, 'main.mjs'));
+    const { registerAI, movedVideo } = await import(path.join(dir, 'main.mjs'));
     globalThis.__aiTest.values.videos = [{
       id: 'legacy-video', reports: [],
       originalSubtitles: [{ reportId: 'old', text: '旧字幕' }, { reportId: 'latest', text: '当前字幕' }, { text: ' ' }],
     }];
-    globalThis.__aiTest.values.speakingProjects = [{
-      id: 'legacy-project', title: '旧口播', recordings: [], scripts: [],
-      turns: [{ sources: { subtitles: [{ videoId: 'legacy-video', reportId: 'latest', name: '旧录制' }] } }],
-    }];
-    const ai = registerAI({ withDirectoryAccess: async (_path, fn) => fn(), getDirectoryAccessForPath: target => target.startsWith(dir) ? { path: dir } : null });
+    registerAI({ withDirectoryAccess: async (_path, fn) => fn(), getDirectoryAccessForPath: target => target.startsWith(dir) ? { path: dir } : null });
     assert.deepEqual(globalThis.__aiTest.values.videos[0], { id: 'legacy-video', reports: [], originalSubtitle: '当前字幕' });
-    assert.deepEqual(globalThis.__aiTest.values.speakingProjects[0].turns[0].sources.subtitles, [{ videoId: 'legacy-video', name: '旧录制' }]);
     const events = [];
     const sender = Object.assign(new EventEmitter(), { mainFrame: {}, isDestroyed: () => false, send(_channel, event) { events.push(event); } });
     const senderEvent = { sender, senderFrame: sender.mainFrame };
@@ -210,7 +205,6 @@ test('IPC lifecycle: private key, report versions, edits, relocation, and provid
     assert.equal(reopened.data.originalSubtitles, undefined);
     const otherVideo = (await invoke('open', { filePath: other })).data;
     await testVideoChat(invoke, reopened.data, otherVideo.id);
-    await testSpeakingProject({ invoke, ai, original, recovered: reopened, relocated, other, galleryProjectIndex });
     assert.equal((await invoke('annotation-delete', { id: original.id, annotationId: annotation.id })).data.length, 0);
     await fs.writeFile(relocated, 'changed');
     assert.equal((await invoke('open', { id: original.id })).data.missing, true);
@@ -324,7 +318,7 @@ async function testVideoChat(invoke, video, otherId) {
     return sse({ choices: [{ index: 0, finish_reason: 'stop', delta: { content: '视频要点。' } }] });
   };
   try {
-    assert.deepEqual((await invoke('video-chat-open', request)).data, { turns: [], recordings: [] });
+    assert.deepEqual((await invoke('video-chat-open', request)).data, { turns: [] });
     assert.equal((await invoke('video-chat', { ...other, question: '视频讲了什么？' })).success, false);
     assert.equal((await invoke('video-chat', { ...other, question: '引用原话', subtitleVideoIds: [video.id] })).success, false);
     assert.equal(requests.length, 0);
@@ -343,95 +337,6 @@ async function testVideoChat(invoke, video, otherId) {
 
     assert.deepEqual((await invoke('video-chat-open', request)).data.turns, followUp.data);
     assert.deepEqual((await invoke('video-chat-open', other)).data.turns, []);
-    assert.equal((await invoke('project-open', request)).data.project, null);
-  } finally {
-    globalThis.fetch = analysisFetch;
-  }
-}
-
-async function testSpeakingProject({ invoke, ai, original, recovered, relocated, other, galleryProjectIndex }) {
-  const creation = await invoke('project-create', { videoId: original.id, title: '试讲练习' });
-  assert.equal(creation.success, true, creation.error);
-  const { id } = creation.data;
-  assert.equal(galleryProjectIndex()[relocated], '试讲练习');
-  assert.equal((await invoke('project-create', { videoId: original.id, title: '重复归属' })).success, false);
-  assert.deepEqual((await invoke('project-open', { videoId: original.id })).data.project.recordings.map(item => item.videoId), [original.id]);
-
-  const reportId = recovered.data.reports.at(-1).id;
-  const request = { id, videoId: original.id, reportId };
-  const analysisFetch = globalThis.fetch;
-  const requests = [];
-  try {
-    globalThis.fetch = async (_url, { body }) => {
-      requests.push(JSON.parse(body));
-      return sse({ choices: [{ index: 0, finish_reason: 'stop', delta: { content: '这是一份口播稿。' } }] });
-    };
-    const result = await invoke('project-chat', { ...request, question: '整理一份脚本' });
-    assert.equal(result.success, true, result.error);
-    assert.equal(result.data.turns[0].sources.reports[0].reportId, reportId);
-    assert.match(requests[0].messages.at(-1).content, /恢复笔记/);
-    assert.equal(JSON.parse(requests[0].messages.at(-1).content).context.subtitles, undefined);
-    assert.doesNotMatch(JSON.stringify(requests[0]), /data:;base64|video_url/);
-    const script = await invoke('project-script', { id, text: result.data.turns[0].answer });
-    assert.equal(script.success, true, script.error);
-    const scriptVersionId = script.data.scripts[0].id;
-    assert.throws(() => ai.validateRecordingTarget({ projectId: id, scriptVersionId: 'missing' }));
-    ai.validateRecordingTarget({ projectId: id, scriptVersionId });
-    const linked = await ai.attachRecording(other, { projectId: id, scriptVersionId });
-    const retake = linked.recordings.find(item => item.videoId !== original.id);
-    assert.equal(retake.scriptVersionId, scriptVersionId);
-    assert.equal(galleryProjectIndex()[other], '试讲练习');
-    assert.equal(retake.hasSubtitle, false);
-    assert.equal(linked.recordings.find(item => item.videoId === original.id).hasSubtitle, true);
-    const subtitleVideoIds = [original.id];
-    assert.equal((await invoke('project-chat', { ...request, subtitleVideoIds: ['outside'], question: '原话是什么？' })).success, false);
-    assert.equal((await invoke('project-chat', { ...request, subtitleVideoIds: [retake.videoId], question: '原话是什么？' })).success, false);
-    assert.equal(requests.length, 1);
-
-    const continuation = await invoke('project-chat', {
-      id, videoId: retake.videoId,
-      subtitleVideoIds, scriptVersionId, question: '把它改得更口语化',
-    });
-    assert.equal(continuation.success, true, continuation.error);
-    assert.equal(continuation.data.turns.length, 2);
-    assert.equal(requests[1].messages[2].content, '这是一份口播稿。');
-    const { context } = JSON.parse(requests[1].messages.at(-1).content);
-    assert.deepEqual(context.reports, []);
-    assert.deepEqual(context.subtitles, [{
-      videoId: original.id, name: path.basename(relocated), text: recovered.data.originalSubtitle,
-    }]);
-    assert.deepEqual(continuation.data.turns[1].sources.subtitles, [{ videoId: original.id, name: path.basename(relocated) }]);
-
-    globalThis.fetch = analysisFetch;
-    const retakeAnalysis = await invoke('analyze', { filePath: other, duration: 10 });
-    assert.equal(retakeAnalysis.success, true, retakeAnalysis.error);
-    const retakeSubtitle = retakeAnalysis.data.originalSubtitle;
-    globalThis.fetch = async (_url, { body }) => {
-      requests.push(JSON.parse(body));
-      return sse({ choices: [{ index: 0, finish_reason: 'stop', delta: { content: '两次录制的原话。' } }] });
-    };
-    const multiple = await invoke('project-chat', {
-      id, videoId: retake.videoId, question: '比较两段原字幕',
-      subtitleVideoIds: [...subtitleVideoIds, retake.videoId],
-    });
-    assert.equal(multiple.success, true, multiple.error);
-    const multipleContext = JSON.parse(requests[2].messages.at(-1).content).context;
-    assert.deepEqual(multipleContext.reports, []);
-    assert.deepEqual(multipleContext.subtitles.map(({ videoId, text }) => [videoId, text]), [
-      [original.id, recovered.data.originalSubtitle],
-      [retake.videoId, retakeSubtitle],
-    ]);
-    const previousUser = requests[2].messages.filter(message => message.role === 'user').at(-2);
-    assert.deepEqual(JSON.parse(previousUser.content).sources.subtitles, continuation.data.turns[1].sources.subtitles);
-
-    globalThis.fetch = async () => sse({ choices: [{ index: 0, finish_reason: 'length', delta: { content: '未完成' } }] });
-    assert.equal((await invoke('project-chat', { ...request, question: '再改一次' })).success, false);
-    assert.equal((await invoke('project-open', { videoId: retake.videoId })).data.project.turns.length, 3);
-    assert.equal((await invoke('video-chat-open', { videoId: original.id })).data.turns.length, 2);
-    assert.equal((await invoke('video-chat-open', { videoId: retake.videoId })).data.turns.length, 0);
-    assert.equal((await invoke('project-remove', { id, videoId: retake.videoId })).success, true);
-    assert.equal((await invoke('project-open', { videoId: retake.videoId })).data.project, null);
-    assert.equal(await fs.readFile(other, 'utf8'), 'other');
   } finally {
     globalThis.fetch = analysisFetch;
   }

@@ -16,7 +16,6 @@ import { subtitleText } from './subtitles.mjs';
 import { analyze, askAboutRecording, checkConnection, setRequestTransport } from './qwen.mjs';
 import { videoChats } from './recording-chat.mjs';
 import { openVideoRealtime, realtimeUrl, trackVoiceTurns, videoSessionConfig } from './video-realtime.mjs';
-import { speakingProjects } from './speaking-projects.mjs';
 import { DEFAULT_BASE_URL, DEFAULT_MODEL, normalizeBaseUrl } from './endpoint.mjs';
 
 // Separate from generic renderer-accessible configuration.
@@ -36,9 +35,7 @@ function records() {
   return normalized;
 }
 const analysisPromptVersion = 5;
-const projects = speakingProjects(database, records);
-const conversations = videoChats(database, records, projects);
-export const galleryProjectIndex = projects.galleryIndex;
+const conversations = videoChats(database, records);
 const writeRecord = record => database.set('videos', [...records().filter(item => item.id !== record.id), record]);
 function saveAnalysis(record, { originalSubtitle, ...report }) {
   record.reports.push(report);
@@ -46,21 +43,6 @@ function saveAnalysis(record, { originalSubtitle, ...report }) {
   delete record.pendingAnalysis;
   writeRecord(record);
   return record;
-}
-function migrateSubtitles() {
-  records();
-  const savedProjects = database.get('speakingProjects', []);
-  let changed = false;
-  for (const project of savedProjects) {
-    for (const turn of project.turns || []) {
-      for (const source of turn.sources?.subtitles || []) {
-        if (!Object.hasOwn(source, 'reportId')) continue;
-        delete source.reportId;
-        changed = true;
-      }
-    }
-  }
-  if (changed) database.set('speakingProjects', savedProjects);
 }
 export function linkedAccess(targetPath) {
   return database.get('access', []).find(item => path.resolve(item.path) === path.resolve(targetPath)) || null;
@@ -86,7 +68,7 @@ const speechTasks = new Map();
 const chatTasks = new Map();
 
 export function registerAI({ withDirectoryAccess, getDirectoryAccessForPath, fetch: fetchImpl }) {
-  migrateSubtitles();
+  records();
   if (fetchImpl) setRequestTransport(fetchImpl);
   const handle = (name, fn) => ipcMain.handle(`ai:${name}`, async (event, data) => {
     try { return { success: true, data: await fn(data, event) }; }
@@ -111,11 +93,6 @@ export function registerAI({ withDirectoryAccess, getDirectoryAccessForPath, fet
       return record;
     });
   };
-  handle('project-open', ({ videoId }) => ({ project: projects.describe(projects.forVideo(videoId)), choices: projects.list() }));
-  handle('project-create', ({ videoId, title }) => projects.create(videoId, title));
-  handle('project-attach', ({ id, videoId }) => projects.attach(projects.get(id), videoId));
-  handle('project-remove', ({ id, videoId }) => projects.remove(id, videoId));
-  handle('project-script', ({ id, text }) => projects.saveScript(id, text));
   handle('video-chat-open', ({ videoId }) => conversations.open(videoId));
   function cancelChat(taskId, event) {
     const task = chatTasks.get(taskId);
@@ -142,9 +119,6 @@ export function registerAI({ withDirectoryAccess, getDirectoryAccessForPath, fet
       chatTasks.delete(taskId);
     }
   }
-  handle('project-chat-cancel', ({ id }, event) => cancelChat(`project:${id}`, event));
-  handle('project-chat', (input, event) => runChat(`project:${input.id}`, event,
-    () => projects.chatContext(input), (data, answer) => projects.saveTurn(input.id, data, answer)));
   handle('video-chat-cancel', ({ videoId }, event) => cancelChat(`video:${videoId}`, event));
   const voiceSessions = new Map();
   handle('video-chat', (input, event) => runChat(`video:${input.videoId}`, event,
@@ -414,13 +388,4 @@ export function registerAI({ withDirectoryAccess, getDirectoryAccessForPath, fet
     if (!result.canceled) await fs.promises.writeFile(result.filePath, markdown(report), 'utf8');
     return !result.canceled;
   });
-  return {
-    validateRecordingTarget({ projectId, scriptVersionId }) {
-      projects.script(projects.get(projectId), scriptVersionId);
-    },
-    async attachRecording(filePath, { projectId, scriptVersionId }) {
-      const record = await resolve(filePath);
-      return projects.attach(projects.get(projectId), record.id, scriptVersionId);
-    },
-  };
 }
