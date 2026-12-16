@@ -9,14 +9,6 @@
           <button type="button" class="text-action" @click="selectDirectory">更改文件夹</button>
         </div>
       </div>
-      <div class="setting-row">
-        <label for="filename-prefix">文件名前缀</label>
-        <div>
-          <input id="filename-prefix" v-model="defaultFilenamePrefix" @input="saveSettings"
-            placeholder="video" aria-describedby="filename-example" />
-          <p id="filename-example">示例：{{ defaultFilenamePrefix.trim() || 'video' }}_{{ exampleTime }}.mp4</p>
-        </div>
-      </div>
     </section>
 
     <AISettings />
@@ -60,7 +52,6 @@
 
 <script setup>
 import { ref, onMounted, onUnmounted, watch } from 'vue';
-import dayjs from 'dayjs';
 import AISettings from './AISettings.vue';
 
 const props = defineProps({
@@ -73,8 +64,6 @@ const videoDevices = ref([]);
 const audioDevices = ref([]);
 const selectedVideoDeviceId = ref('');
 const selectedAudioDeviceId = ref('');
-const exampleTime = dayjs().format('YYYY-MM-DD_HH-mm-ss');
-const defaultFilenamePrefix = ref('video');
 const isRefreshingDevices = ref(false);
 const videoPreview = ref(null);
 const stream = ref(null);
@@ -145,12 +134,6 @@ const getDevices = async () => {
       selectedAudioDeviceId.value = audioDevices.value[0].deviceId;
     }
     
-    // Load filename prefix
-    const savedPrefix = await window.electronAPI.getConfig('defaultFilenamePrefix');
-    if (savedPrefix) {
-      defaultFilenamePrefix.value = savedPrefix;
-    }
-    
     saveSettings();
     showStatus(`已找到 ${videoDevices.value.length} 个摄像头和 ${audioDevices.value.length} 个麦克风`, 'success');
   } catch (err) {
@@ -187,9 +170,6 @@ const saveSettings = () => {
   }
   if (selectedAudioDeviceId.value) {
     localStorage.setItem('selectedAudioDeviceId', selectedAudioDeviceId.value);
-  }
-  if (defaultFilenamePrefix.value) {
-    window.electronAPI.setConfig('defaultFilenamePrefix', defaultFilenamePrefix.value);
   }
 };
 

@@ -58,7 +58,7 @@
 </template>
 
 <script setup>
-import { ref, onMounted, onUnmounted, onActivated, onDeactivated, computed } from 'vue';
+import { ref, onUnmounted, onActivated, onDeactivated, computed } from 'vue';
 import dayjs from 'dayjs';
 import OutlinePanel from './OutlinePanel.vue';
 
@@ -76,7 +76,6 @@ const recordedChunks = ref([]);
 const isSaving = ref(false);
 const statusMessage = ref('');
 const statusType = ref('info');
-const filenamePrefix = ref('video');
 const isOutlineOpen = ref(false);
 let statusTimer;
 let cameraRequest = 0;
@@ -84,13 +83,6 @@ let cameraRequest = 0;
 // Devices
 const selectedVideoDeviceId = ref('');
 const selectedAudioDeviceId = ref('');
-
-const loadFilenamePrefix = async () => {
-  const savedPrefix = await window.electronAPI.getConfig('defaultFilenamePrefix');
-  if (savedPrefix) {
-    filenamePrefix.value = savedPrefix;
-  }
-};
 
 const showStatus = (message, type = 'info', duration = 3000) => {
   clearTimeout(statusTimer);
@@ -184,8 +176,7 @@ const startRecording = () => {
     try {
       const blob = new Blob(recordedChunks.value, { type: mimeType });
       const buffer = await blob.arrayBuffer();
-      const prefix = filenamePrefix.value.trim() || 'video';
-      const filename = `${prefix}_${dayjs().format('YYYY-MM-DD_HH-mm-ss')}.${fileExtension}`;
+      const filename = `${dayjs().format('YYYY-MM-DD_HH-mm-ss')}.${fileExtension}`;
       
       const result = await window.electronAPI.saveVideo({
         buffer,
@@ -227,17 +218,7 @@ const stopCamera = () => {
   if (videoPreview.value) videoPreview.value.srcObject = null;
 };
 
-onMounted(async () => {
-  // Start camera on initial mount
-  // Note: startCamera is also called in onActivated which triggers on first mount
-  // so we don't need to call it here to avoid duplicate requests at startup.
-  await loadFilenamePrefix();
-});
-
-onActivated(async () => {
-  // Restart camera when switching back to this tab
-  await Promise.all([loadFilenamePrefix(), startCamera()]);
-});
+onActivated(startCamera);
 
 onDeactivated(() => {
   // Stop camera when switching away to save resources
