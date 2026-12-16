@@ -27,7 +27,7 @@
     </aside>
 
     <div class="main-wrapper">
-      <main class="content-area">
+      <main class="content-area" :class="{ 'settings-view': currentView === 'settings' }">
         <KeepAlive>
           <Recorder 
             v-if="currentView === 'record'" 
@@ -274,6 +274,10 @@ body {
   padding: 30px;
   overflow-y: auto;
   background-color: var(--canvas);
+}
+
+.content-area.settings-view {
+  scrollbar-width: none;
 }
 
 .view-container {
