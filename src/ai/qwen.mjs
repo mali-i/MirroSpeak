@@ -1,10 +1,9 @@
-import fs from 'node:fs';
 import { getModelProfile } from './models.mjs';
 import OpenAI from 'openai';
 import { parseReportResponse } from './report-response.mjs';
 import { networkError } from './network.mjs';
 import { collectGeneration } from './qwen-stream.mjs';
-import { prepareInlineVideo } from './inline-video.mjs';
+import { inlineVideoUrl } from './inline-video.mjs';
 import { DEFAULT_BASE_URL, DEFAULT_MODEL, normalizeBaseUrl, normalizeVideoUrl } from './endpoint.mjs';
 let fetchTransport = (...args) => globalThis.fetch(...args);
 export function setRequestTransport(fetchImpl) { fetchTransport = fetchImpl; }
@@ -71,7 +70,6 @@ function sdkError(error, signal) {
 export async function analyze({ apiKey, baseUrl = DEFAULT_BASE_URL, model = DEFAULT_MODEL, filePath, videoUrl, duration, signal, progress = () => {}, onInvalidResponse }) {
   const profile = getModelProfile(model);
   const ai = createQwenClient(apiKey, baseUrl, { signal, progress });
-  let prepared;
   try {
     let url;
     if (videoUrl?.trim()) {
@@ -79,11 +77,7 @@ export async function analyze({ apiKey, baseUrl = DEFAULT_BASE_URL, model = DEFA
       progress({ stage: 'prepare', message: '将原视频链接交给阿里云读取画面和音轨…' });
     } else {
       progress({ stage: 'prepare', message: '正在准备本地视频与音轨…' });
-      prepared = await prepareInlineVideo({ filePath, duration, signal, progress });
-      signal?.throwIfAborted();
-      const data = (await fs.promises.readFile(prepared.filePath)).toString('base64');
-      if (Buffer.byteLength(data) >= 10 * 1000 * 1000) throw new Error('视频 Base64 数据必须小于 10 MB，未发送。请使用原视频链接或缩短视频。');
-      url = `data:;base64,${data}`;
+      url = await inlineVideoUrl(filePath, signal);
     }
     const prompt = `你是忠实的视频笔记整理助手。视频时长为 ${duration} 秒。综合画面和声音，用简体中文生成准确标题、简短概览、完整主题笔记、可复用素材和待确认内容。
 额外输出 originalSubtitle 作为独立的原字幕文本。按视频顺序忠实抄录画面中的原字幕，去掉逐帧重复显示的字幕；没有字幕的片段按音轨逐字转写。保留原语言、措辞、口语重复、否定、限定和犹豫，不翻译、不总结、不润色，不加入无关的画面文字。无法辨认处标为［听不清］或［字幕不清］，不要猜测；没有字幕也没有人声时返回空字符串。用 JSON 转义换行分隔字幕行。
@@ -104,17 +98,11 @@ export async function analyze({ apiKey, baseUrl = DEFAULT_BASE_URL, model = DEFA
     let report;
     try { report = parseReportResponse(response, duration, { requireSubtitle: true }); }
     catch (error) {
-      if (error.code === 'REPORT_RESPONSE_INVALID') await onInvalidResponse?.(response, { inputMode: videoUrl ? 'url' : 'inline', compressed: !!prepared?.compressed, speechSource: 'video-audio', canReparse: error.recoverable !== false });
+      if (error.code === 'REPORT_RESPONSE_INVALID') await onInvalidResponse?.(response, { inputMode: videoUrl ? 'url' : 'inline', compressed: false, speechSource: 'video-audio', canReparse: error.recoverable !== false });
       throw error;
     }
-    return { ...report, speechSource: 'video-audio', usage: response.usage || null, provider: 'qwen-omni', inputMode: videoUrl ? 'url' : 'inline', compressed: !!prepared?.compressed };
-  } catch (error) { throw sdkError(error, signal); } finally {
-    if (prepared) {
-      if (prepared.compressed) progress({ message: '正在清理临时视频副本…', percent: null, current: null, total: null });
-      try { await prepared.cleanup(); }
-      catch { progress({ warning: '临时视频副本清理失败，可能仍占用本机空间。' }); }
-    }
-  }
+    return { ...report, speechSource: 'video-audio', usage: response.usage || null, provider: 'qwen-omni', inputMode: videoUrl ? 'url' : 'inline', compressed: false };
+  } catch (error) { throw sdkError(error, signal); }
 }
 
 export async function askAboutRecording({ apiKey, baseUrl, model, context, history, question, signal }) {

@@ -240,33 +240,33 @@ export function registerAI({ withDirectoryAccess, getDirectoryAccessForPath, fet
     }
   });
   handle('settings', () => publicSettings());
-  handle('configure', ({ apiKey, model, baseUrl = DEFAULT_BASE_URL }) => {
-    if (active || speechTasks.size || chatTasks.size || voiceSessions.size) throw new Error('请等待当前任务结束后再修改配置。');
+  function validateSettings({ apiKey = '', model, baseUrl }) {
     getModelProfile(model);
-    if (apiKey !== undefined && typeof apiKey !== 'string') throw new Error('API Key 格式无效。');
-    apiKey = apiKey?.trim();
-    const normalizedBase = normalizeBaseUrl(baseUrl);
-    if ((database.get('provider') !== 'qwen-omni' || normalizedBase !== configuredBaseUrl()) && !apiKey?.trim()) throw new Error('更换 Base URL 时请重新填写对应的 API Key。');
-    if (apiKey) {
-      if (!isSecureStorageAvailable(safeStorage)) throw new Error('系统安全存储不可用，无法保存 Key。');
-      if (typeof apiKey !== 'string' || apiKey.length > 500) throw new Error('API Key 格式无效。');
-      database.set('encryptedKey', safeStorage.encryptString(apiKey.trim()).toString('base64'));
-    }
-    database.set('provider', 'qwen-omni');
+    baseUrl = normalizeBaseUrl(baseUrl);
+    if (typeof apiKey !== 'string') throw new Error('API Key 格式无效。');
+    apiKey = apiKey.trim();
+    if (apiKey.length > 500 || /[^!-~]/.test(apiKey)) throw new Error('API Key 格式无效，请检查空格或换行。');
+    if (!apiKey && baseUrl !== configuredBaseUrl()) throw new Error('请填写此地址对应的 API Key。');
+    if (!apiKey && !publicSettings().hasKey) throw new Error('请填写 API Key。');
+    return { apiKey, model, baseUrl };
+  }
+  handle('configure', draft => {
+    if (active || speechTasks.size || chatTasks.size || voiceSessions.size) throw new Error('请等待当前任务结束后再修改配置。');
+    const { apiKey, model, baseUrl } = validateSettings(draft);
+    if (!isSecureStorageAvailable(safeStorage)) throw new Error('系统安全存储不可用，无法保存 Key。');
+    const encryptedKey = apiKey ? safeStorage.encryptString(apiKey).toString('base64') : database.get('encryptedKey');
+    database.set({ provider: 'qwen-omni', baseUrl, model, encryptedKey });
     database.delete('inputMode');
-    database.set('baseUrl', normalizedBase);
-    database.set('model', model.trim());
     return publicSettings();
   });
   handle('forget-key', () => {
     if (active || speechTasks.size || chatTasks.size || voiceSessions.size) throw new Error('请等待当前任务结束。');
     database.delete('encryptedKey');
+    return publicSettings();
   });
-  handle('test', async () => {
-    const apiKey = key();
-    const model = database.get('model', DEFAULT_MODEL);
-    const baseUrl = configuredBaseUrl();
-    const message = await checkConnection(apiKey, baseUrl, model);
+  handle('test', async draft => {
+    const { apiKey, model, baseUrl } = validateSettings(draft ?? publicSettings());
+    const message = await checkConnection(apiKey || key(), baseUrl, model);
     return { message: `基础连接测试通过。${message}` };
   });
   handle('open', async ({ filePath, id }) => {

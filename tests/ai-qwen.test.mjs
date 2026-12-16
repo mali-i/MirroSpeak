@@ -25,8 +25,10 @@ test('Qwen SDK submits complete local video with text output and retains usage',
     assert.deepEqual(body.modalities, ['text']);
     assert.equal(body.stream_options.include_usage, true);
     assert.equal(body.response_format.type, 'json_object');
-    assert.equal(Buffer.from(body.messages.find(message => message.role === 'user').content[0].video_url.url.split(',')[1], 'base64').toString(), 'video-and-audio');
-    const prompt = body.messages.find(message => message.role === 'user').content[1].text;
+    const content = body.messages.find(message => message.role === 'user').content;
+    assert.deepEqual(content.map(part => part.type), ['video_url', 'text']);
+    assert.equal(content[0].video_url.url, 'data:video/mp4;base64,' + Buffer.from('video-and-audio').toString('base64'));
+    const prompt = content[1].text;
     assert.match(prompt, /综合画面和声音/);
     assert.match(prompt, /originalSubtitle.*按音轨逐字转写/);
     return reply();

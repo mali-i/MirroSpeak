@@ -32,7 +32,7 @@ test('IPC lifecycle: private key, report versions, edits, relocation, and provid
   `;
   const store = `export default class Store {
     get(key, fallback) { return structuredClone(globalThis.__aiTest.values[key] ?? fallback); }
-    set(key, value) { globalThis.__aiTest.values[key] = structuredClone(value); }
+    set(key, value) { if (typeof key === 'object') return Object.assign(globalThis.__aiTest.values, structuredClone(key)); globalThis.__aiTest.values[key] = structuredClone(value); }
     delete(key) { delete globalThis.__aiTest.values[key]; }
   }`;
   try {
@@ -163,6 +163,17 @@ test('IPC lifecycle: private key, report versions, edits, relocation, and provid
     assert.equal((await invoke('relink', { id: original.id })).data.id, original.id);
     assert.equal((await invoke('open', { id: original.id })).data.missing, false);
     assert.equal((await invoke('configure', { model: 'qwen3.8-omni-flash', baseUrl: 'https://new.example/compatible-mode/v1' })).success, false);
+    const draft = { model: 'qwen3.8-omni-flash', baseUrl: 'https://new.example/compatible-mode/v1' };
+    const previousSettings = (await invoke('settings')).data;
+    const previousKey = globalThis.__aiTest.values.encryptedKey;
+    globalThis.__aiTest.urls = [];
+    assert.equal((await invoke('test', draft)).success, false);
+    assert.equal((await invoke('test', { ...draft, apiKey: 'bad key' })).success, false);
+    assert.deepEqual(globalThis.__aiTest.urls, []);
+    assert.equal((await invoke('test', { ...draft, apiKey: 'draft-key' })).success, true);
+    assert.deepEqual(globalThis.__aiTest.urls, [draft.baseUrl + '/models']);
+    assert.deepEqual((await invoke('settings')).data, previousSettings);
+    assert.equal(globalThis.__aiTest.values.encryptedKey, previousKey);
     const configured = await invoke('configure', { model: 'qwen3.8-omni-flash', baseUrl: 'https://new.example/compatible-mode/v1/', apiKey: 'new-key' });
     assert.equal(configured.data.baseUrl, 'https://new.example/compatible-mode/v1');
     globalThis.__aiTest.urls = [];

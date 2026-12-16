@@ -1,66 +1,125 @@
 <template>
   <section class="settings-section ai-settings">
-    <h3>AI 个人笔记 · Qwen-Omni BYOK</h3>
-    <p>使用自己的阿里云百炼 API Key，由阿里云按调用量计费。仅在主动分析时提交视频与音轨，笔记保存在本机。朗读使用 qwen-audio-3.1-tts-flash，复用此工作空间与 Key；首次朗读会提交文字并单独计费，请确认所在地域已开通该模型。</p>
-    <label>API Base URL<input v-model="baseUrl" :disabled="busy || !ready" placeholder="https://你的工作空间ID.cn-beijing.maas.aliyuncs.com/compatible-mode/v1" autocomplete="off" /></label>
-    <p class="hint">从百炼控制台复制完整 OpenAI 兼容地址（以 /compatible-mode/v1 结尾），Key、地址和模型必须属于同一地域。更换地址时需重新填写 Key。</p>
-    <label>模型<select v-model="model" :disabled="busy || !ready">
-      <option v-if="!selectedProfile" :value="model" disabled>{{ model }}（请重新选择支持的模型）</option>
-      <option v-for="option in MODEL_OPTIONS" :key="option.id" :value="option.id">{{ option.label }}</option>
-    </select></label>
-    <p v-if="selectedProfile" class="hint">直接将带音轨的视频提交给模型，综合理解画面与声音。</p>
-    <p v-else role="alert">此前保存的模型不在当前支持列表中，请重新选择并保存配置。</p>
-    <label>API Key<input v-model="apiKey" :disabled="busy || !ready" type="password" :placeholder="hasKey ? '已安全保存；留空保留当前 Key' : '输入阿里云百炼 API Key'" autocomplete="off" /></label>
-    <p class="hint">本地视频超过 6 MiB 时使用 ffmpeg 压缩临时副本，保留完整时长，降低画面清晰度、帧率和音频码率，原片不变。视频页也可填写同一原视频的 HTTPS 公网链接，以保留原始素材质量。</p>
-    <p v-if="secureStorage === false">系统安全存储不可用，暂不能保存 Key。</p>
-    <p v-if="loading">正在连接 AI 服务并检查安全存储…</p>
-    <div class="actions">
-      <button v-if="!ready" :disabled="busy" @click="loadSettings">重试连接</button>
-      <button :disabled="busy || !ready || !selectedProfile || secureStorage !== true" @click="save">保存配置</button>
-      <button :disabled="busy || !ready || !hasKey" @click="test">测试基础连接</button>
-      <button :disabled="busy || !ready || !hasKey" @click="forget">删除 Key</button>
+    <header>
+      <h3>AI 个人笔记 <SettingsHelp label="数据与计费说明">生成笔记时提交原视频或链接，笔记保存在本机。朗读和语音对话也使用此 Key，分别提交文字和麦克风音频，按调用计费。</SettingsHelp></h3>
+      <span v-if="ready" class="badge" :class="{ active: hasKey }">{{ hasKey ? '已保存 Key' : '未配置 Key' }}</span>
+    </header>
+    <p>阿里云百炼 · 使用自己的 API Key，费用计入你的账户。</p>
+
+    <div class="field">
+      <label for="ai-base">API Base URL</label>
+      <SettingsHelp label="如何填写服务地址">从百炼控制台复制工作空间的完整 OpenAI 兼容地址，通常以 /compatible-mode/v1 结尾。地址、Key 和模型需属于同一地域。请仅使用可信地址。</SettingsHelp>
+      <input id="ai-base" v-model="baseUrl" :disabled="busy || !ready" placeholder="https://工作空间ID.cn-beijing.maas.aliyuncs.com/compatible-mode/v1" autocomplete="off" />
     </div>
-    <p class="hint">修改模型后需点击“保存配置”，视频分析使用已保存的模型。基础连接测试仅验证 Key 与模型目录，不生成内容、不发送视频。请先保存配置，再测试连接。</p>
-    <p role="status">{{ message }}</p>
-    <p class="hint">本地原视频最大 2 GB，时长受所选模型限制。本地临时副本在任务结束后删除；公网链接的文件由你在对象存储中管理。</p>
+    <div class="field">
+      <label for="ai-key">API Key</label>
+      <SettingsHelp label="密钥保存说明">Key 由系统安全存储加密。地址不变时，留空可继续使用已保存的 Key。删除 Key 会停用相关 AI 服务，已保存的笔记仍可查看。</SettingsHelp>
+      <input id="ai-key" v-model="apiKey" :disabled="busy || !ready" type="password" :placeholder="reuseKey ? '留空沿用已保存的 Key' : '输入此工作空间的 API Key'" autocomplete="off" />
+      <p v-if="hasKey && !reuseKey && !apiKey.trim()">地址已更改，请重新填写对应的 Key。</p>
+    </div>
+    <div class="field">
+      <label for="ai-model">视频模型</label>
+      <SettingsHelp label="视频分析说明">模型直接理解原视频的画面与声音。原文件编码后须小于 10 MB，超限可在视频页填写 HTTPS 公网链接。保存后新配置生效。</SettingsHelp>
+      <select id="ai-model" v-model="model" :disabled="busy || !ready">
+        <option v-if="!selectedProfile" :value="model" disabled>{{ model }}（请重新选择）</option>
+        <option v-for="option in MODEL_OPTIONS" :key="option.id" :value="option.id">{{ option.label }}</option>
+      </select>
+      <p v-if="!selectedProfile" role="alert">请重新选择支持的模型并保存。</p>
+    </div>
+    <p v-if="secureStorage === false" role="alert">系统安全存储不可用，暂不能保存或读取 Key。</p>
+    <p v-if="loading">正在读取配置…</p>
+    <div v-else-if="ready" class="actions">
+      <button class="primary" :disabled="!canSubmit || !secureStorage" @click="save">保存配置</button>
+      <span><button :disabled="!canSubmit" @click="test">测试连接</button>
+        <SettingsHelp label="连接测试说明">使用当前填写的地址和 Key 查询模型目录，不保存更改、不发送视频。测试通过仅表示认证成功且目录中有所选模型。</SettingsHelp>
+      </span>
+      <button v-if="hasKey" class="delete" :disabled="busy" @click="forget">删除 Key</button>
+    </div>
+    <button v-else @click="loadSettings">重新加载</button>
+    <p v-if="message" role="status" :class="{ error: failed }">{{ message }}</p>
   </section>
 </template>
+
 <script setup>
-import { computed, ref, onMounted } from 'vue';
+import { computed, ref, onMounted, watch } from 'vue';
+import SettingsHelp from './SettingsHelp.vue';
 import { invokeAI } from '../ai/client.mjs';
 import { MODEL_OPTIONS } from '../ai/models.mjs';
 import { publishAISettings } from '../ai/settings-state.mjs';
-import { DEFAULT_MODEL } from '../ai/endpoint.mjs';
-const baseUrl = ref('');
-const model = ref(DEFAULT_MODEL), apiKey = ref(''), hasKey = ref(false), secureStorage = ref(null), busy = ref(false), message = ref('');
+import { DEFAULT_MODEL, normalizeBaseUrl } from '../ai/endpoint.mjs';
+
+const baseUrl = ref(''), savedUrl = ref(''), model = ref(DEFAULT_MODEL), apiKey = ref('');
+const hasKey = ref(false), secureStorage = ref(null), busy = ref(false);
+const ready = ref(false), loading = ref(true), message = ref(''), failed = ref(false);
 const selectedProfile = computed(() => MODEL_OPTIONS.find(option => option.id === model.value));
-const ready = ref(false), loading = ref(true);
-async function run(action, data) {
+const reuseKey = computed(() => {
+  try { return hasKey.value && normalizeBaseUrl(baseUrl.value) === savedUrl.value; }
+  catch { return false; }
+});
+const canSubmit = computed(() => ready.value && !busy.value && selectedProfile.value &&
+  baseUrl.value.trim() && (apiKey.value.trim() || (reuseKey.value && secureStorage.value)));
+const draft = () => ({ baseUrl: baseUrl.value, model: model.value, apiKey: apiKey.value });
+watch([baseUrl, apiKey, model], () => { message.value = ''; }, { flush: 'sync' });
+
+function apply(settings) {
+  publishAISettings(settings);
+  savedUrl.value = baseUrl.value = settings.baseUrl;
+  model.value = settings.model;
+  hasKey.value = settings.hasKey;
+  secureStorage.value = settings.secureStorage;
+  apiKey.value = '';
+  ready.value = true;
+}
+async function run(action, work) {
   busy.value = true;
-  try { return await invokeAI(window.electronAPI, action, data); }
+  failed.value = false;
+  message.value = action;
+  try { await work(); }
+  catch (error) { failed.value = true; message.value = error.message; }
   finally { busy.value = false; }
 }
-async function save() { try { const settings = await run('configure', { baseUrl: baseUrl.value, model: model.value, apiKey: apiKey.value }); publishAISettings(settings); model.value = settings.model; baseUrl.value = settings.baseUrl; hasKey.value = settings.hasKey; apiKey.value = ''; message.value = '配置已保存。'; } catch (e) { message.value = e.message; } }
-async function test() { try { message.value = '正在验证 Key 和模型查询，不发送视频…'; message.value = (await run('test')).message; } catch (e) { message.value = e.message; } }
-async function forget() { try { await run('forget-key'); hasKey.value = false; publishAISettings(await run('settings')); message.value = 'Key 已删除，本地报告保留。'; } catch (e) { message.value = e.message; } }
+const call = (action, data) => invokeAI(window.electronAPI, action, data);
+function save() {
+  return run('正在保存…', async () => {
+    apply(await call('configure', draft()));
+    message.value = '配置已保存。';
+  });
+}
+function test() {
+  return run('正在验证 Key 和模型目录…', async () => {
+    message.value = (await call('test', draft())).message;
+  });
+}
+function forget() {
+  if (!window.confirm('删除已保存的 API Key？本地笔记将保留。')) return;
+  return run('正在删除…', async () => {
+    apply(await call('forget-key'));
+    message.value = 'Key 已删除。';
+  });
+}
 async function loadSettings() {
   loading.value = true;
-  ready.value = false;
-  secureStorage.value = null;
-  message.value = '';
-  try {
-    const settings = await run('settings');
-    publishAISettings(settings);
-    baseUrl.value = settings.baseUrl;
-    model.value = settings.model;
-    hasKey.value = settings.hasKey;
-    secureStorage.value = settings.secureStorage;
-    ready.value = true;
-  } catch (e) { message.value = e.message; }
-  finally { loading.value = false; }
+  await run('', async () => apply(await call('settings')));
+  loading.value = false;
 }
 onMounted(loadSettings);
 </script>
+
 <style scoped>
-.ai-settings { margin-top: 24px; } p { line-height: 1.7; color: #64748b; } label { display: block; margin: 16px 0; font-weight: 600; } input, select { display: block; width: 100%; padding: 10px; margin-top: 8px; border: 1px solid #cbd5e1; border-radius: 6px; } .actions { display: flex; flex-wrap: wrap; gap: 8px; } button { padding: 9px 14px; border: 0; border-radius: 6px; background: #e2eee8; cursor: pointer; } button:disabled { opacity: .5; } .hint { font-size: 12px; }
+.ai-settings { margin-top: 24px; color: #233d34; }
+header, .actions { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; }
+header { justify-content: space-between; }
+h3 { margin: 0; font-size: 17px; font-weight: 600; }
+.badge { padding: 4px 9px; font-size: 12px; border-radius: 12px; color: #64748b; background: #f1f5f9; }
+.active { color: #216948; background: #e8f5ed; }
+p { margin: 6px 0 0; line-height: 1.6; font-size: 13px; color: #64748b; }
+.field { margin: 15px 0; font-size: 14px; }
+label { font-weight: 600; }
+input, select { display: block; box-sizing: border-box; width: 100%; padding: 10px; margin-top: 6px; border: 1px solid #cbd5e1; border-radius: 7px; background: white; }
+input:focus, select:focus { outline: 2px solid #25815a; }
+button { padding: 9px 14px; border: 0; border-radius: 7px; background: #e2eee8; cursor: pointer; font-size: 14px; }
+.primary { background: #216948; color: white; }
+.delete { margin-left: auto; background: transparent; }
+.delete, .error, [role="alert"] { color: #ad3424; }
+button:disabled { opacity: .5; cursor: default; }
 </style>
