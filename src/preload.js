@@ -4,6 +4,7 @@
 import { contextBridge, ipcRenderer } from 'electron';
 
 contextBridge.exposeInMainWorld('electronAPI', {
+  isMac: process.platform === 'darwin',
   ai: (action, data) => {
     const allowed = ['settings', 'configure', 'forget-key', 'test', 'open', 'relink', 'cancel', 'analyze', 'save', 'export', 'frame', 'recover', 'annotation-save', 'annotation-delete', 'annotation-link', 'subtitle-save', 'tts', 'tts-cancel',
       'video-chat-open', 'video-chat', 'video-chat-cancel', 'video-voice-start', 'video-voice-stop'];

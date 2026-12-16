@@ -149,6 +149,10 @@ const createWindow = () => {
   mainWindow = new BrowserWindow({
     width: 1200,
     height: 800,
+    ...(process.platform === 'darwin' && {
+      titleBarStyle: 'hidden',
+      trafficLightPosition: { x: 20, y: 16 },
+    }),
     webPreferences: {
       preload: path.join(__dirname, 'preload.js'),
     },

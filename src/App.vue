@@ -1,5 +1,5 @@
 <template>
-  <div class="app-layout">
+  <div class="app-layout" :class="{ 'mac-window': isMac }">
     <aside class="sidebar">
       <nav class="nav-menu">
         <button 
@@ -56,6 +56,7 @@ import Recorder from './components/Recorder.vue';
 import VideoGallery from './components/VideoGallery.vue';
 import Settings from './components/Settings.vue';
 
+const isMac = window.electronAPI.isMac;
 const saveDirectoryAccess = ref(null);
 const galleryRef = ref(null);
 const currentView = ref('record');
@@ -123,6 +124,39 @@ body {
   padding: 20px;
   flex-shrink: 0;
   border-right: 1px solid var(--line);
+}
+
+.mac-window {
+  --window-controls-height: 46px;
+}
+
+.mac-window .sidebar {
+  padding-top: var(--window-controls-height);
+  -webkit-app-region: drag;
+  user-select: none;
+}
+
+.mac-window:has(.notes-overlay, .trash-confirm-overlay) .sidebar,
+.mac-window .nav-item {
+  -webkit-app-region: no-drag;
+}
+
+/* Keep the native controls clear when a dialog covers the sidebar. */
+.mac-window .notes-overlay {
+  padding-top: var(--window-controls-height);
+}
+
+.mac-window .notes-dialog {
+  max-height: 100%;
+}
+
+.mac-window .notes-overlay::before,
+.mac-window .trash-confirm-overlay::before {
+  content: '';
+  position: absolute;
+  inset: 0 0 auto;
+  height: var(--window-controls-height);
+  -webkit-app-region: drag;
 }
 
 .nav-menu {
@@ -254,6 +288,22 @@ body {
 }
 
 @media (max-width: 768px) {
+  /* At this width navigation moves to the bottom. */
+  .mac-window .sidebar {
+    padding-top: 10px;
+    -webkit-app-region: no-drag;
+  }
+
+  .mac-window .main-wrapper::before {
+    content: '';
+    flex: 0 0 var(--window-controls-height);
+    -webkit-app-region: drag;
+  }
+
+  .mac-window .content-area {
+    padding-top: 0;
+  }
+
   .app-layout {
     flex-direction: column;
   }
