@@ -2,7 +2,7 @@
   <div class="notes-overlay" @click.self="close">
     <section class="notes-dialog" aria-label="视频与正文" role="dialog" aria-modal="true">
       <button class="close-button" aria-label="关闭" title="关闭" @click="close">×</button>
-      <div class="workspace" :class="{ 'workspace-conversation': showChat }">
+      <div class="workspace">
         <div class="player-pane">
           <div class="player-stage">
           <header class="video-header">
@@ -12,7 +12,7 @@
               {{ busy ? '生成中…' : recoverable ? '恢复正文' : '重新生成正文' }}
             </button>
           </header>
-          <video v-if="source && !record?.missing" :key="source" ref="player" :src="source" controls autoplay playsinline @timeupdate="playbackUpdate" @seeking="annotationsPanel?.resetPlayback()" @seeked="playbackUpdate" @play="videoStarted" @loadedmetadata="loaded" @durationchange="loaded" @error="mediaError" />
+          <video v-if="source && !record?.missing" :key="source" ref="player" :src="source" controls autoplay playsinline @timeupdate="playbackUpdate" @seeking="annotationsPanel?.resetPlayback()" @seeked="playbackUpdate" @play="playbackUpdate" @loadedmetadata="loaded" @durationchange="loaded" @error="mediaError" />
           <div v-else-if="record?.missing" class="missing video-missing">
             <strong>原视频未找到</strong>
             <p>已有视频正文和批注仍可查看，选择原文件即可恢复播放。</p>
@@ -40,7 +40,7 @@
               <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="m15 5-7 7 7 7"/></svg>
               返回正文
             </button>
-            <strong>{{ showChat ? '问 AI' : '正文整理' }}</strong>
+            <strong>正文整理</strong>
           </header>
           <p v-if="error" role="alert" class="notice error">{{ error }}</p>
           <p v-else-if="status" role="status" class="notice">{{ status }}</p>
@@ -127,23 +127,11 @@
             </div>
             <p v-if="subtitleError" class="subtitle-message error" role="alert">{{ subtitleError }}</p>
             <p v-if="subtitleStatus" class="subtitle-message" role="status">{{ subtitleStatus }}</p>
-            <p v-if="subtitleDraft !== null" class="subtitle-message">保存后，问 AI 可引用修改后的正文。</p>
             <form v-if="subtitleDraft !== null" id="subtitle-editor" class="subtitle-editor" @submit.prevent="saveSubtitle">
               <textarea ref="subtitleInput" v-model="subtitleDraft" aria-label="编辑视频正文" :readonly="savingSubtitle" />
             </form>
             <p v-else class="prose subtitle-text">{{ originalSubtitle }}</p>
           </section>
-          <RecordingChat @setup="setup.open()" :draft-dirty="subtitleDirty" v-if="record && chatOpened" v-show="showChat" ref="chatPanel"
-            :key="record.id" :active="showChat" :video-id="record.id"
-            :has-subtitle="!!originalSubtitle"
-            :has-key="savedAISettings?.hasKey" :get-voice-position="pauseForVoice"
-          />
-          <button v-if="readingPanel && hasMaterial" class="ask-dock" @click="openChat()">
-            <span class="ask-mark"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" aria-hidden="true"><path d="m10 4 2.5 7L20 14l-7.5 2.5L10 23l-2.5-6.5L1 14l6.5-3zM19 1v8m-4-4h8"/></svg></span>
-            <strong>问 AI</strong>
-            <span class="ask-hint">结合正文追问细节</span>
-            <svg class="ask-arrow" width="18" height="18" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8" fill="none" aria-hidden="true"><path d="M4 12h16m-7-7 7 7-7 7"/></svg>
-          </button>
           <div v-if="record?.missing && !hasMaterial && !recoverable" class="report-empty">
             <h2>请先重新定位原视频</h2><p>找到原文件后即可生成正文。</p>
           </div>
@@ -159,7 +147,6 @@ import BailianPrivacy from './BailianPrivacy.vue';
 import { ref, computed, watch, nextTick, onMounted, onBeforeUnmount } from 'vue';
 import VideoAnnotations from './VideoAnnotations.vue';
 import AISetupDialog from './AISetupDialog.vue';
-import RecordingChat from './RecordingChat.vue';
 const setup = ref(null);
 const currentTime = ref(0), annotationsPanel = ref(null);
 function playbackUpdate(event) {
@@ -177,11 +164,8 @@ import { applyProgress, createAnalysisPlan } from '../ai/progress.mjs';
 const task = ref(null), cancelRequested = ref(false), recoverable = ref(false), recovering = ref(false);
 const props = defineProps({ video: { type: Object, required: true } });
 const emit = defineEmits(['close', 'updated']);
-const chatPanel = ref(null);
-const chatOpened = ref(false);
 const analysisSetup = ref(null);
 const activePanel = ref('text');
-const showChat = computed(() => activePanel.value === 'chat');
 const subtitleDraft = ref(null), subtitleInput = ref(null), subtitleEditButton = ref(null), savingSubtitle = ref(false);
 const subtitleError = ref(''), subtitleStatus = ref('');
 const record = ref(null), player = ref(null), duration = ref(0), busy = ref(false), loading = ref(true), consent = ref(false), status = ref(''), error = ref('');
@@ -216,14 +200,6 @@ const hasMaterial = computed(() => !!originalSubtitle.value);
 const readingPanel = computed(() => activePanel.value === 'text');
 const subtitleLength = computed(() => (subtitleDraft.value ?? originalSubtitle.value).replace(/\s/g, '').length);
 const subtitleDirty = computed(() => subtitleDraft.value !== null && subtitleDraft.value !== originalSubtitle.value);
-function pauseForVoice() {
-  player.value?.pause();
-  return player.value?.currentTime;
-}
-function videoStarted(event) {
-  chatPanel.value?.stopVoice('视频开始播放，语音对话已结束。');
-  playbackUpdate(event);
-}
 const source = computed(() => { const filePath = record.value?.path || props.video.path; return filePath ? `media://local${filePath.split('/').map(encodeURIComponent).join('/')}` : ''; });
 async function call(action, data) { const result = await window.electronAPI.ai(action, data); if (!result.success) { const error = new Error(result.error); error.recoverable = result.recoverable; throw error; } return result.data; }
 function assign(value) { recoverable.value = !!value.pendingAnalysis && !!value.pendingAnalysis.response?.choices?.[0]?.message?.content?.trim(); record.value = value; }
@@ -236,22 +212,15 @@ function mediaError() { error.value = '视频无法播放。可重新定位原�
 function canLeave() {
   if (busy.value || recovering.value) { error.value = '请等待当前分析任务结束。'; return false; }
   return (!annotationsPanel.value || annotationsPanel.value.canLeave())
-    && (!chatPanel.value || chatPanel.value.canLeave())
     && !savingSubtitle.value
     && (!subtitleDirty.value || window.confirm('视频正文有未保存的修改，确定离开？'));
 }
 function close() { if (canLeave()) emit('close'); }
 function openPanel(panel) {
-  if (panel === 'chat') chatOpened.value = true;
   activePanel.value = panel;
 }
 function returnToReading() {
   openPanel('text');
-}
-async function openChat() {
-  openPanel('chat');
-  await nextTick();
-  chatPanel.value?.focusQuestion();
 }
 async function showAnalysisSetup() {
   openPanel('analysis');
@@ -330,11 +299,6 @@ button, select { padding: 8px 12px; border: 1px solid var(--field-border); borde
 .video-header .video-title { flex: 1; margin: 0; color: var(--body-text); font-weight: 500; }
 .analyze-link { display: inline-flex; align-items: center; gap: 5px; padding: 6px 10px; color: var(--accent); border: 1px solid var(--accent-border); background: var(--surface); font-size: 12px; border-radius: 8px; }
 .analyze-link:hover, .analyze-link[aria-expanded=true] { background: var(--accent-soft); }
-.ask-dock { display: flex; align-items: center; flex-shrink: 0; gap: 10px; margin: 12px 24px 18px; padding: 10px 14px; background: var(--surface); color: var(--accent); border: 1px solid var(--field-border); border-radius: 9px; font-size: 14px; }
-.ask-dock:hover { background: var(--accent-soft); border-color: var(--accent-border); }
-.ask-mark { display: grid; place-items: center; width: 28px; height: 28px; background: var(--accent); color: white; border-radius: 7px; }
-.ask-hint { color: var(--muted); font-size: 12px; }
-.ask-arrow { margin-left: auto; }
 .report-content { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; padding: 0 24px 24px; }
 .report-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; margin-left: auto; }
 .report-actions button { padding: 5px 7px; border: 0; background: transparent; font-size: 12px; color: var(--muted); }
@@ -398,11 +362,8 @@ button.relink-button:hover:not(:disabled) { color: var(--accent); background: va
   .workspace { display: flex; flex-direction: column; overflow: hidden; }
   .player-pane { flex: 0 1 auto; max-height: 45%; padding: 12px 16px 16px; }
   .player-stage > video { max-height: 26vh; }
-  .workspace-conversation .player-pane { max-height: 29%; }
-  .workspace-conversation .player-stage > video { max-height: 15vh; }
   .report-pane { flex: 1; border-left: 0; border-top: 1px solid var(--line); }
   .panel-header { padding: 0 16px; height: 42px; }
-  .ask-dock { margin: 6px 16px 12px; padding: 7px 10px; }
   .workspace-tabs button { padding: 5px 6px; }
   .ai-compose.report-content { padding-top: 16px; }
   .report-content { padding: 0 16px 16px; }
