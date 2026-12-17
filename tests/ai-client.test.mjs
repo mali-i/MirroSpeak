@@ -9,8 +9,8 @@ test('old main process gives a restart instruction, not a secure-storage diagnos
 test('old preload is detected before invoking IPC', async () => {
   await assert.rejects(invokeAI({}, 'settings'), /完全退出应用/);
 });
-test('secure storage state comes only from a successful main response', async () => {
-  const settings = { secureStorage: false, hasKey: false, model: 'qwen3.8-omni-flash' };
+test('configuration status comes only from a successful main response', async () => {
+  const settings = { hasKey: false, model: 'qwen3.8-omni-flash' };
   assert.deepEqual(await invokeAI({ ai: async () => ({ success: true, data: settings }) }, 'settings'), settings);
   await assert.rejects(invokeAI({ ai: async () => ({ success: false, error: 'backend failed' }) }, 'settings'), /backend failed/);
 });

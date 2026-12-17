@@ -13,14 +13,14 @@ test('IPC lifecycle: private key, report versions, edits, relocation, and provid
   const dir = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), 'videolog-ipc-')));
   const oldFetch = globalThis.fetch;
   const nativeWebSocket = globalThis.WebSocket;
-  globalThis.__aiTest = { handlers: new Map(), listeners: new Map(), values: {}, chosen: null, cacheDir: dir };
+  globalThis.__aiTest = { storageCalls: [], handlers: new Map(), listeners: new Map(), values: {}, chosen: null, cacheDir: dir };
   const electron = `
     const state = globalThis.__aiTest;
     export const ipcMain = { handle: (name, fn) => state.handlers.set(name, fn), on: (name, fn) => state.listeners.set(name, fn) };
     export const app = { getPath: () => state.cacheDir };
     export const shell = { openExternal: async url => { state.openedUrl = url; } };
     export const dialog = { showOpenDialog: async () => ({ canceled: false, filePaths: [state.chosen] }) };
-    export const safeStorage = {
+    export const safeStorage = new Proxy({
       isEncryptionAvailable: () => state.storageAvailable !== false,
       getSelectedStorageBackend: () => 'gnome_libsecret',
       encryptString: text => Buffer.from('encrypted:' + text),
@@ -28,7 +28,12 @@ test('IPC lifecycle: private key, report versions, edits, relocation, and provid
         if (bytes.toString('base64') === state.unreadableCiphertext) throw new Error('Decryption failed');
         return bytes.toString().slice(10);
       },
-    };
+    }, {
+      get(target, name) {
+        state.storageCalls.push(name);
+        return target[name];
+      },
+    });
   `;
   const store = `export default class Store {
     get(key, fallback) { return structuredClone(globalThis.__aiTest.values[key] ?? fallback); }
@@ -55,6 +60,7 @@ test('IPC lifecycle: private key, report versions, edits, relocation, and provid
     globalThis.__aiTest.values.baseUrl = 'https://old-provider.example';
     assert.equal((await invoke('settings')).data.hasKey, false);
     assert.equal((await invoke('settings')).data.baseUrl, '');
+    assert.deepEqual(globalThis.__aiTest.storageCalls, []);
     assert.equal((await invoke('test')).success, false);
     assert.equal((await invoke('open-key-console', { url: 'https://example.com' })).success, true);
     assert.equal(globalThis.__aiTest.openedUrl, 'https://bailian.console.aliyun.com/cn-beijing/model/settings/api-key');
@@ -71,7 +77,12 @@ test('IPC lifecycle: private key, report versions, edits, relocation, and provid
     assert.equal((await invoke('settings')).data.model, 'qwen3.8-omni-flash');
     const encryptedKeyBeforeFailure = globalThis.__aiTest.values.encryptedKey;
     globalThis.__aiTest.storageAvailable = false;
-    assert.equal((await invoke('settings')).data.secureStorage, false);
+    assert.ok(globalThis.__aiTest.storageCalls.includes('encryptString'));
+    globalThis.__aiTest.storageCalls.length = 0;
+    const settings = (await invoke('settings')).data;
+    assert.equal(settings.hasKey, true);
+    assert.equal('secureStorage' in settings, false);
+    assert.deepEqual(globalThis.__aiTest.storageCalls, []);
     assert.equal((await invoke('configure', { apiKey: 'replacement-key', model: 'qwen3.8-omni-flash', baseUrl: 'https://workspace.example/compatible-mode/v1' })).success, false);
     assert.equal(globalThis.__aiTest.values.encryptedKey, encryptedKeyBeforeFailure);
     assert.equal((await invoke('test')).success, false);

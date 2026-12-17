@@ -58,7 +58,17 @@ const key = () => {
   }
 };
 const configuredBaseUrl = () => database.get('provider') === 'qwen-omni' ? database.get('baseUrl', DEFAULT_BASE_URL) : DEFAULT_BASE_URL;
-const publicSettings = () => ({ nativeCompression: process.platform === 'darwin', provider: 'qwen-omni', baseUrl: configuredBaseUrl(), model: database.get('provider') === 'qwen-omni' ? database.get('model', DEFAULT_MODEL) : DEFAULT_MODEL, hasKey: database.get('provider') === 'qwen-omni' && !!database.get('encryptedKey'), secureStorage: isSecureStorageAvailable(safeStorage) });
+// Settings are read passively. Probing safeStorage can trigger a Keychain prompt.
+const publicSettings = () => {
+  const configured = database.get('provider') === 'qwen-omni';
+  return {
+    nativeCompression: process.platform === 'darwin',
+    provider: 'qwen-omni',
+    baseUrl: configuredBaseUrl(),
+    model: configured ? database.get('model', DEFAULT_MODEL) : DEFAULT_MODEL,
+    hasKey: configured && !!database.get('encryptedKey'),
+  };
+};
 export function movedVideo(sourcePath, targetPath) {
   for (const record of records()) {
     if (record.path === sourcePath) writeRecord({ ...record, path: targetPath, name: path.basename(targetPath) });

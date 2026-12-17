@@ -27,13 +27,12 @@
             <option v-for="item in MODEL_OPTIONS" :key="item.id" :value="item.id">{{ item.label }}</option>
           </select>
         </details>
-        <p v-if="!settings.secureStorage" role="alert">系统安全存储不可用，暂时无法保存密钥。</p>
-        <p v-else>验证只检查密钥和模型目录，不发送视频，也不验证剩余额度。</p>
+        <p>验证只检查密钥和模型目录，不发送视频，也不验证剩余额度。</p>
       </template>
       <p v-if="error" role="alert">{{ error }}</p>
       <footer>
         <button type="button" :disabled="busy" @click="dialog.close()">{{ settings?.hasKey ? '取消' : '暂时跳过' }}</button>
-        <button v-if="settings" class="primary" :disabled="busy || !settings.secureStorage || !validModel || !baseUrl || (!apiKey && !reuseKey)">
+        <button v-if="settings" class="primary" :disabled="busy || !validModel || !baseUrl || (!apiKey && !reuseKey)">
           {{ busy ? '正在验证…' : '验证并保存' }}
         </button>
         <button v-else type="button" :disabled="busy" @click="open">{{ busy ? '读取中…' : '重试' }}</button>
