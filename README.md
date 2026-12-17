@@ -51,7 +51,8 @@ npm run upload
 - `package:app` / `package:app:mas` 只生成已签名的 `.app` 中间产物。
 - `upload` 会通过 `xcrun altool` 自动查找 `out/mas/make/` 下的 `.pkg` 并上传到 App Store Connect。
 - 如果 Apple ID 绑定了多个 provider，可额外设置环境变量 `APPLE_PROVIDER_PUBLIC_ID`。
-- `dmg` 输出目录：`out/dmg/make/`
+- `npm run make:dmg` 先签名并公证应用，再签名并公证本次生成的 DMG。命令会等待 Apple 返回结果，附加公证票据并验证 DMG 签名和票据。仅在命令成功退出后分发 `out/dmg/make/` 下的新版文件。
+- 官网构建需要本机钥匙串中的 Developer ID Application 证书和私钥，以及环境变量或本地 `.env` 中的 `APPLE_CERTIFICATE_IDENTITY`、`APPLE_ID`、`APPLE_APP_SPECIFIC_PASSWORD`、`APPLE_TEAM_ID`。
 - `mas pkg` 输出目录：`out/mas/make/`
 - 对应的中间 `.app` 打包目录分别位于：`out/dmg/`、`out/mas/`
 - 使用 `Apple Distribution` 签名的 MAS `.app` 不能作为本地双击运行的测试对象；这类产物需要通过 App Store / TestFlight 重签与分发后再验证启动。

@@ -32,7 +32,12 @@ function entitlementsForFile(filePath) {
 
 module.exports = {
   outDir: forgeOutDir,
-  hooks: require('./scripts/build-compressor'),
+  hooks: {
+    ...require('./scripts/build-compressor'),
+    ...(process.env.SIGN_WEBSITE_DMG === '1' && !isMasBuild
+      ? { postMake: require('./scripts/sign-dmg').createDmgHook(process.env) }
+      : {}),
+  },
   packagerConfig: {
     asar: true,
     executableName: productName,
