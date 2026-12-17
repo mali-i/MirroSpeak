@@ -22,6 +22,13 @@ const provisioningProfile = isMasBuild && process.env.APPLE_MAS_PROVISIONING_PRO
 const entitlementsFile = path.resolve(__dirname, isMasBuild ? 'entitlements.mas.plist' : 'entitlements.plist');
 const entitlementsInheritFile = path.resolve(__dirname, isMasBuild ? 'entitlements.mas.inherit.plist' : 'entitlements.inherit.plist');
 const isTopLevelAppBundle = (filePath) => filePath.endsWith('.app') && !filePath.includes('.app/');
+function entitlementsForFile(filePath) {
+  if (isTopLevelAppBundle(filePath)) return entitlementsFile;
+  if (!isMasBuild && filePath.endsWith(' Helper (Renderer).app')) {
+    return path.resolve(__dirname, 'entitlements.renderer.plist');
+  }
+  return entitlementsInheritFile;
+}
 
 module.exports = {
   outDir: forgeOutDir,
@@ -48,7 +55,7 @@ module.exports = {
       entitlements: entitlementsFile,
       entitlementsInherit: entitlementsInheritFile,
       optionsForFile: (filePath) => ({
-        entitlements: isTopLevelAppBundle(filePath) ? entitlementsFile : entitlementsInheritFile,
+        entitlements: entitlementsForFile(filePath),
         hardenedRuntime: !isMasBuild,
       }),
     } : undefined,
