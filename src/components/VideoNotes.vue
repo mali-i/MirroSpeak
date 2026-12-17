@@ -70,7 +70,7 @@
                     <span v-if="duration"> · {{ formattedDuration }}</span>
                   </span>
                   <SettingsHelp label="音频提取与计费说明">
-                    在本机提取音频，原视频保持不变。单次最多 10 分钟，按百炼用量计费，正文保存在本机。
+                    在本机提取音频，原视频保持不变。音频最长 3 小时，且 Base64 编码后须小于 10 MB，按百炼用量计费，正文保存在本机。
                   </SettingsHelp>
                 </div>
                 <p v-if="inputIssue" class="input-issue" role="status">{{ inputIssue }}</p>

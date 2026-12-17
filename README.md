@@ -58,14 +58,14 @@ npm run upload
 - 使用 `Apple Distribution` 签名的 MAS `.app` 不能作为本地双击运行的测试对象；这类产物需要通过 App Store / TestFlight 重签与分发后再验证启动。
 - 如果需要在本机直接测试 MAS 签名行为，应改用 `Apple Development` 证书配合开发用 provisioning profile 重新签名。
 
-## AI 视频正文（千问 Audio 3.1 BYOK）
+## AI 视频正文（Qwen3.8-Omni-Flash BYOK）
 
 使用阿里云百炼模型整理视频中的口述，保留原语言、人称、叙述顺序和细节。应用不会自动重试收费请求。
 
 1. 在设置 → AI 服务点击「连接通义千问」，或从正文生成或问答入口打开向导。点击「前往百炼申请 API Key」进入百炼控制台（默认北京地域），选择目标地域，创建并立即复制密钥。粘贴密钥和同一工作空间的完整 OpenAI 兼容地址（通常以 `/compatible-mode/v1` 结尾），点击「验证并保存」。仅检查认证和模型目录，不上传视频，不验证额度。验证失败保留原配置。
 2. 在 Gallery 打开已录制的视频，同意本次提交后生成正文。费用计入自己的阿里云账户。
-3. macOS 使用 AVFoundation 将第一条音轨导出为临时 M4A，读取后清理。只发送音频和整理提示词，不上传视频画面。无可读音轨时停止。
-4. 使用同一工作空间的百炼原生接口，一次调用 `qwen-audio-3.1-understanding` 完成转写和润色。单次最长 10 分钟，超长视频需先分段。已有百炼密钥可沿用。
+3. macOS 使用 AVFoundation 将第一条音轨导出为临时单声道 AAC，读取后清理。只发送音频和整理提示词，不上传视频画面。无可读音轨时停止。
+4. 使用同一工作空间的OpenAI 兼容接口，一次调用 `qwen3.8-omni-flash` 完成转写和润色。音频最长 3 小时，且 Base64 编码后须小于 10 MB。实际可提交时长取决于音频大小，超限需先分段。已有百炼密钥可沿用。
 
 模型只返回字符串字段 `originalSubtitle`。每个视频保留一份可编辑的正文。只有通过校验的新正文才会覆盖原文。可重新解析的异常响应暂存在本机，恢复时无需再次调用模型。
 
@@ -75,7 +75,7 @@ npm run upload
 
 校验、上传、等待、接收输出和保存展示阶段状态；上传显示当前阶段实际进度，不虚构模型分析百分比。可取消任务，取消后等待本地资源清理。
 
-官方参考：[千问 Audio 3.1](https://help.aliyun.com/zh/model-studio/audio-understanding)。
+官方参考：[Qwen3.8-Omni-Flash](https://help.aliyun.com/zh/model-studio/qwen-omni)。
 
 ### 视频时间点批注
 

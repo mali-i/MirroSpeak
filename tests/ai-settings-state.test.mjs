@@ -4,11 +4,11 @@ import { savedAISettings, publishAISettings, refreshAISettings } from '../src/ai
 import { createAnalysisPlan } from '../src/ai/progress.mjs';
 
 test('saved model changes update analysis plans and refresh uses persisted settings without retaining keys', async () => {
-  publishAISettings({ model: 'qwen-audio-3.1-understanding', baseUrl: 'https://example.com', hasKey: true, apiKey: 'secret' });
-  assert.equal(createAnalysisPlan(savedAISettings.value.model).model, 'qwen-audio-3.1-understanding');
+  publishAISettings({ model: 'qwen3.8-omni-flash', baseUrl: 'https://example.com', hasKey: true, apiKey: 'secret' });
+  assert.equal(createAnalysisPlan(savedAISettings.value.model).model, 'qwen3.8-omni-flash');
   const bridge = { ai: async action => {
     assert.equal(action, 'settings');
-    return { success: true, data: { model: 'qwen-audio-3.1-understanding', baseUrl: 'https://saved.example.com', hasKey: true } };
+    return { success: true, data: { model: 'qwen3.8-omni-flash', baseUrl: 'https://saved.example.com', hasKey: true } };
   } };
   await refreshAISettings(bridge);
   assert.equal(createAnalysisPlan(savedAISettings.value.model).steps.some(step => step.id === 'transcribe'), false);

@@ -40,7 +40,7 @@ test('video metadata arriving before open completes renders duration and clears 
   globalThis.window = { electronAPI: {
     onAIProgress: () => () => {},
     ai: action => action === 'settings'
-      ? { success: true, data: { model: 'qwen-audio-3.1-understanding', hasKey: true } }
+      ? { success: true, data: { model: 'qwen3.8-omni-flash', hasKey: true } }
       : opened.promise,
   } };
   const app = renderer.createApp(view, { video });

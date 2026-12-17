@@ -1,5 +1,5 @@
 import { spawn } from 'node:child_process';
-import { mkdtemp, rm, readFile } from 'node:fs/promises';
+import { mkdtemp, rm, readFile, stat } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { createInterface } from 'node:readline';
@@ -17,7 +17,7 @@ function transcode(binary, source, output, duration, signal, progress) {
       if (signal?.aborted) return reject(signal.reason);
       if (failure || code !== 0) {
         const reason = failure ? '本地音频提取程序无法启动，请重启或更新应用' : ({
-          2: '音轨超过 10 分钟，请先分段',
+          2: '音轨超过 3 小时，请先分段',
           3: '视频中没有音轨',
           4: '无法读取此音轨的格式或编码',
           5: 'macOS 未能完成音频导出',
@@ -34,11 +34,15 @@ function transcode(binary, source, output, duration, signal, progress) {
 export async function extractAudio(binary, source, duration, signal, progress) {
   const directory = await mkdtemp(path.join(tmpdir(), 'mirro-audio-'));
   try {
-    const output = path.join(directory, 'audio.m4a');
+    const output = path.join(directory, 'audio.aac');
     await transcode(binary, source, output, duration, signal, progress);
+    const { size } = await stat(output);
+    if (4 * Math.ceil(size / 3) >= 10_000_000) {
+      throw new Error('音频编码后达到 Omni 的 10 MB 提交上限，请先将视频分段，未发送。');
+    }
     const data = await readFile(output, { signal, encoding: 'base64' });
     if (!data) throw new Error('音轨为空，未发送。');
-    return 'data:audio/m4a;base64,' + data;
+    return 'data:audio/aac;base64,' + data;
   } finally {
     await rm(directory, { recursive: true, force: true }).catch(() => progress({ warning: '临时音频清理失败。' }));
   }

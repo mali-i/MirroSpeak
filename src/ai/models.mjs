@@ -1,7 +1,7 @@
 import { DEFAULT_MODEL } from './endpoint.mjs';
 
 export const MODEL_OPTIONS = Object.freeze([
-  Object.freeze({ id: DEFAULT_MODEL, label: '千问 Audio 3.1 语音理解', maxSeconds: 600 }),
+  Object.freeze({ id: DEFAULT_MODEL, label: 'Qwen3.8-Omni-Flash', maxSeconds: 10800 }),
 ]);
 
 export function getModelProfile(id) {

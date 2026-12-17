@@ -65,14 +65,14 @@ test('IPC lifecycle: private key, video text, edits, relocation, and provider co
       assert.equal(new URL(globalThis.__aiTest.openedUrl).origin, 'https://' + host);
     }
     assert.equal((await invoke('open-bailian-terms', 'https://example.org')).success, false);
-    globalThis.fetch = async () => Response.json({ data: [{ id: 'qwen-audio-3.1-understanding' }] });
-    assert.equal((await invoke('configure', { apiKey: 'private-key', model: 'qwen-audio-3.1-understanding', baseUrl: 'https://workspace.example/compatible-mode/v1' })).success, true);
+    globalThis.fetch = async () => Response.json({ data: [{ id: 'qwen3.8-omni-flash' }] });
+    assert.equal((await invoke('configure', { apiKey: 'private-key', model: 'qwen3.8-omni-flash', baseUrl: 'https://workspace.example/compatible-mode/v1' })).success, true);
     assert.equal(JSON.stringify((await invoke('settings')).data).includes('private-key'), false);
     assert.equal(globalThis.__aiTest.values.encryptedKey.includes('private-key'), false);
     assert.equal((await invoke('configure', { model: 'unknown-omni', baseUrl: 'https://workspace.example/compatible-mode/v1' })).success, false);
-    assert.equal((await invoke('settings')).data.model, 'qwen-audio-3.1-understanding');
+    assert.equal((await invoke('settings')).data.model, 'qwen3.8-omni-flash');
     Object.assign(globalThis.__aiTest.values, { provider: 'qwen-omni', model: 'qwen3.5-omni-plus' });
-    assert.equal((await invoke('settings')).data.model, 'qwen-audio-3.1-understanding');
+    assert.equal((await invoke('settings')).data.model, 'qwen3.8-omni-flash');
     const encryptedKeyBeforeFailure = globalThis.__aiTest.values.encryptedKey;
     globalThis.__aiTest.storageAvailable = false;
     assert.ok(globalThis.__aiTest.storageCalls.includes('encryptString'));
@@ -81,7 +81,7 @@ test('IPC lifecycle: private key, video text, edits, relocation, and provider co
     assert.equal(settings.hasKey, true);
     assert.equal('secureStorage' in settings, false);
     assert.deepEqual(globalThis.__aiTest.storageCalls, []);
-    assert.equal((await invoke('configure', { apiKey: 'replacement-key', model: 'qwen-audio-3.1-understanding', baseUrl: 'https://workspace.example/compatible-mode/v1' })).success, false);
+    assert.equal((await invoke('configure', { apiKey: 'replacement-key', model: 'qwen3.8-omni-flash', baseUrl: 'https://workspace.example/compatible-mode/v1' })).success, false);
     assert.equal(globalThis.__aiTest.values.encryptedKey, encryptedKeyBeforeFailure);
     assert.equal((await invoke('test')).success, false);
     globalThis.__aiTest.storageAvailable = true;
@@ -111,14 +111,14 @@ test('IPC lifecycle: private key, video text, edits, relocation, and provider co
     let modelSubtitle = '呃，我现在还不能确定。\n要再等等。';
     globalThis.fetch = async (url, options) => {
       globalThis.__aiTest.urls.push(url);
-      if (options.method !== 'POST') return Response.json({ data: [{ id: 'qwen-audio-3.1-understanding' }] });
-      return Response.json({ output: { choices: [{ finish_reason: 'stop', message: { content: [{ text: JSON.stringify({ originalSubtitle: modelSubtitle }) }] } }] } });
+      if (options.method !== 'POST') return Response.json({ data: [{ id: 'qwen3.8-omni-flash' }] });
+      return sse({ choices: [{ index: 0, finish_reason: 'stop', delta: { content: JSON.stringify({ originalSubtitle: modelSubtitle }) } }] });
     };
     const analyzed = await invoke('analyze', { filePath, duration: 10 });
     assert.equal(analyzed.success, true, analyzed.error);
     assert.equal(events.at(-1).status, 'complete');
     assert(events.some(event => event.stage === 'save'));
-    assert(events.every(event => event.plan.model === 'qwen-audio-3.1-understanding'));
+    assert(events.every(event => event.plan.model === 'qwen3.8-omni-flash'));
     assert(events.every(event => !event.plan.steps.some(step => step.id === 'transcribe')));
     assert(events.at(-1).finishedAt >= events[0].startedAt);
     assert.equal('reports' in analyzed.data, false);
@@ -144,8 +144,8 @@ test('IPC lifecycle: private key, video text, edits, relocation, and provider co
     globalThis.__aiTest.chosen = relocated;
     assert.equal((await invoke('relink', { id: original.id })).data.id, original.id);
     assert.equal((await invoke('open', { id: original.id })).data.missing, false);
-    assert.equal((await invoke('configure', { model: 'qwen-audio-3.1-understanding', baseUrl: 'https://new.example/compatible-mode/v1' })).success, false);
-    const draft = { model: 'qwen-audio-3.1-understanding', baseUrl: 'https://new.example/compatible-mode/v1' };
+    assert.equal((await invoke('configure', { model: 'qwen3.8-omni-flash', baseUrl: 'https://new.example/compatible-mode/v1' })).success, false);
+    const draft = { model: 'qwen3.8-omni-flash', baseUrl: 'https://new.example/compatible-mode/v1' };
     const previousSettings = (await invoke('settings')).data;
     const previousKey = globalThis.__aiTest.values.encryptedKey;
     globalThis.__aiTest.urls = [];
@@ -164,13 +164,13 @@ test('IPC lifecycle: private key, video text, edits, relocation, and provider co
       assert.equal(globalThis.__aiTest.values.encryptedKey, previousKey);
     }
     globalThis.fetch = workingFetch;
-    const configured = await invoke('configure', { model: 'qwen-audio-3.1-understanding', baseUrl: 'https://new.example/compatible-mode/v1/', apiKey: 'new-key' });
+    const configured = await invoke('configure', { model: 'qwen3.8-omni-flash', baseUrl: 'https://new.example/compatible-mode/v1/', apiKey: 'new-key' });
     assert.equal(configured.data.baseUrl, 'https://new.example/compatible-mode/v1');
     globalThis.__aiTest.urls = [];
     assert.equal((await invoke('test')).success, true);
     const proxied = await invoke('analyze', { filePath: relocated, duration: 10 });
     assert.equal(proxied.success, true, proxied.error);
-    assert.deepEqual(globalThis.__aiTest.urls, [draft.baseUrl + '/models', 'https://new.example/api/v1/services/aigc/multimodal-generation/generation']);
+    assert.deepEqual(globalThis.__aiTest.urls, [draft.baseUrl + '/models', 'https://new.example/compatible-mode/v1/chat/completions']);
     modelSubtitle = '';
     const emptySubtitle = await invoke('analyze', { filePath: relocated, duration: 10 });
     assert.match(emptySubtitle.error, /未识别到口述/);
@@ -201,8 +201,8 @@ test('IPC lifecycle: private key, video text, edits, relocation, and provider co
     assert.equal((await invoke('annotation-delete', { id: original.id, annotationId: annotation.id })).data.length, 0);
     await fs.writeFile(relocated, 'changed');
     assert.equal((await invoke('open', { id: original.id })).data.missing, true);
-    const longerVideo = await invoke('analyze', { filePath: relocated, duration: 901 });
-    assert.match(longerVideo.error, /10 分钟/);
+    const longerVideo = await invoke('analyze', { filePath: relocated, duration: 10801 });
+    assert.match(longerVideo.error, /3 小时/);
     assert.equal((await invoke('analyze', { filePath: relocated, duration: 0 })).success, false);
 
     let socket;
@@ -228,7 +228,7 @@ test('IPC lifecycle: private key, video text, edits, relocation, and provider co
     assert.match(failedVoice.error, /请在设置中重新输入 Key 并保存配置/);
     assert.equal(globalThis.__aiTest.values.encryptedKey, oldCiphertext);
     assert.equal(socket, undefined);
-    assert.equal((await invoke('configure', { apiKey: 'voice-test-key', model: 'qwen-audio-3.1-understanding',
+    assert.equal((await invoke('configure', { apiKey: 'voice-test-key', model: 'qwen3.8-omni-flash',
       baseUrl: 'https://ws-test.cn-beijing.maas.aliyuncs.com/compatible-mode/v1' })).success, true);
     assert.equal((await invoke('video-voice-start', { ...voiceRequest, includeSubtitle: false })).success, false);
     const started = await invoke('video-voice-start', voiceRequest);

@@ -1,11 +1,11 @@
-import { audioInstructions } from './analysis-prompt.mjs';
+import { analysisPrompt } from './analysis-prompt.mjs';
 import OpenAI from 'openai';
 import { parseSubtitleResponse } from './subtitle-response.mjs';
 import { networkError } from './network.mjs';
 import { collectGeneration } from './qwen-stream.mjs';
 import { extractAudio } from './extract-audio.mjs';
 import { videoInputIssue } from './video-input.mjs';
-import { DEFAULT_BASE_URL, DEFAULT_MODEL, normalizeBaseUrl, audioEndpoint } from './endpoint.mjs';
+import { DEFAULT_BASE_URL, DEFAULT_MODEL, normalizeBaseUrl } from './endpoint.mjs';
 let fetchTransport = (...args) => globalThis.fetch(...args);
 export function setRequestTransport(fetchImpl) { fetchTransport = fetchImpl; }
 export async function request(apiKey, endpoint, options = {}) {
@@ -71,38 +71,30 @@ function sdkError(error, signal) {
 export async function analyze({ apiKey, baseUrl, model = DEFAULT_MODEL, filePath, extractor, duration, signal, progress = () => {}, onInvalidResponse }) {
   const issue = videoInputIssue({ model, duration });
   if (issue) throw new Error(issue);
-  const endpoint = audioEndpoint(baseUrl);
+  const ai = createQwenClient(apiKey, baseUrl, { signal, progress });
   progress({ stage: 'prepare', message: '正在本机提取音频…' });
   const data = await extractAudio(extractor, filePath, duration, signal, progress);
   signal?.throwIfAborted();
   progress({ stage: 'upload', message: '正在提交音频和整理提示词…' });
-  const result = await request(apiKey, endpoint, {
-    method: 'POST', stage: '生成视频正文', signal,
-    headers: { 'Content-Type': 'application/json', 'X-DashScope-SSE': 'disable' },
-    body: JSON.stringify({
-      model,
-      input: { messages: [{ role: 'user', content: [
-        { type: 'text', text: audioInstructions(duration) },
-        { type: 'input_audio', input_audio: { data, format: 'm4a' } },
-      ] }] },
-      parameters: { incremental_output: false },
-    }),
-    onUploadProgress: info => progress(info.percent >= 100
-      ? { stage: 'analyze', message: '千问正在理解音频并整理正文…' }
-      : { stage: 'upload', ...info, unit: 'bytes' }),
-  });
-  progress({ stage: 'analyze', message: '正在校验视频正文…' });
-  let payload;
-  try { payload = await result.json(); }
-  catch { signal?.throwIfAborted(); throw new Error('音频理解接口返回格式无效，请检查百炼服务地址。'); }
+  const { system, prompt } = analysisPrompt(duration);
+  let response;
+  try {
+    const stream = await ai.chat.completions.create({
+      model, modalities: ['text'], stream: true, stream_options: { include_usage: true },
+      reasoning_effort: 'none', response_format: { type: 'json_object' },
+      messages: [
+        { role: 'system', content: system },
+        { role: 'user', content: [
+          { type: 'input_audio', input_audio: { data, format: 'aac' } },
+          { type: 'text', text: prompt },
+        ] },
+      ],
+    }, { signal });
+    response = await collectGeneration(stream, { signal, progress });
+  } catch (error) { throw sdkError(error, signal); }
   signal?.throwIfAborted();
-  const choice = payload?.output?.choices?.[0];
-  const parts = choice?.message?.content;
-  if (payload?.code || !Array.isArray(parts) || parts.some(part => typeof part?.text !== 'string')) {
-    throw new Error('千问未返回有效的音频理解结果，请检查模型权限与服务地址。');
-  }
-  const response = { choices: [{ finish_reason: choice.finish_reason, message: { content: parts.map(part => part.text).join('') } }] };
-  try { return { ...parseSubtitleResponse(response), usage: payload.usage || null }; }
+  progress({ stage: 'analyze', message: '正在校验视频正文…' });
+  try { return { ...parseSubtitleResponse(response), usage: response.usage || null }; }
   catch (error) {
     if (error.code === 'SUBTITLE_RESPONSE_INVALID') await onInvalidResponse?.(response, { canReparse: error.recoverable !== false });
     throw error;
@@ -147,7 +139,6 @@ export async function checkConnection(apiKey, baseUrl, model) {
   try { catalog = await createQwenClient(apiKey, baseUrl).models.list({ timeout: 15000 }); }
   catch (error) { throw sdkError(error); }
   if (!Array.isArray(catalog.data) || !catalog.data.length) throw new Error('模型目录格式无效，请检查百炼服务地址。');
-  // The native audio API need not appear in the OpenAI-compatible catalog.
-  if (model !== DEFAULT_MODEL && !catalog.data.some(item => item.id === model)) throw new Error('Key 可连接，但模型目录中没有所选模型，请核对模型开通状态及地域。');
+  if (!catalog.data.some(item => item.id === model)) throw new Error('Key 可连接，但模型目录中没有所选模型，请核对模型开通状态及地域。');
   return '认证和模型目录查询成功，尚未验证生成额度、音频理解权限。';
 }

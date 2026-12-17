@@ -20,7 +20,7 @@
         <input id="ai-base" v-model.trim="baseUrl" type="url" autocomplete="off" spellcheck="false" :disabled="busy"
           placeholder="https://…/compatible-mode/v1" />
         <p>请从百炼控制台复制完整的 OpenAI 兼容地址。密钥将发送至此地址。</p>
-        <p>正文模型为 {{ selected?.label }}，使用同一工作空间的百炼原生音频接口，单次最多 10 分钟。</p>
+        <p>正文模型为 {{ selected?.label }}，只提交音频和提示词，音频经 Base64 编码后须小于 10 MB。</p>
         <p>验证只检查密钥和模型目录，不发送音频，也不验证模型权限或额度。</p>
         <aside>
           <strong>密钥安全说明</strong>

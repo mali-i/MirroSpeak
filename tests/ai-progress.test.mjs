@@ -43,10 +43,10 @@ test('identity checking reports measured bytes ending at full file size', async 
 
 test('analysis plans omit transcription for native audio/video models and name link submission', async () => {
   const { createAnalysisPlan } = await import('../src/ai/progress.mjs');
-  const native = createAnalysisPlan('qwen-audio-3.1-understanding');
+  const native = createAnalysisPlan('qwen3.8-omni-flash');
   assert.equal(native.steps.some(step => step.id === 'transcribe'), false);
   assert.equal(native.steps.find(step => step.id === 'upload').label, '提交音频');
-  assert.equal(createAnalysisPlan('qwen-audio-3.1-understanding').steps.find(step => step.id === 'prepare').label, '提取音频');
+  assert.equal(createAnalysisPlan('qwen3.8-omni-flash').steps.find(step => step.id === 'prepare').label, '提取音频');
   assert.throws(() => createAnalysisPlan('qwen4-max'), /不在支持列表/);
   assert.equal(native.steps.some(step => step.id === 'cleanup'), false);
 });

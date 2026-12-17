@@ -1,4 +1,4 @@
-import { audioInstructions } from '../src/ai/analysis-prompt.mjs';
+import { analysisPrompt } from '../src/ai/analysis-prompt.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
@@ -6,7 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { analyze, checkConnection, request } from '../src/ai/qwen.mjs';
 const baseUrl = 'https://workspace.cn-beijing.maas.aliyuncs.com/compatible-mode/v1';
-const model = 'qwen-audio-3.1-understanding';
+const model = 'qwen3.8-omni-flash';
 let options, dir;
 test.before(async () => {
   dir = await fs.mkdtemp(path.join(os.tmpdir(), 'audio-test-'));
@@ -16,27 +16,30 @@ test.before(async () => {
 });
 test.after(() => fs.rm(dir, { recursive: true, force: true }));
 function reply(text, finish_reason = 'stop') {
-  return Response.json({ output: { choices: [{ finish_reason, message: { content: [{ text }] } }] }, usage: { total_tokens: 100 } });
+  const chunk = { choices: [{ index: 0, finish_reason, delta: { content: text } }], usage: { total_tokens: 100 } };
+  return new Response(`data: ${JSON.stringify(chunk)}\n\ndata: [DONE]\n\n`, { headers: { 'Content-Type': 'text/event-stream' } });
 }
-test('one native request carries only extracted audio and previewed instructions', async t => {
+test('one Omni request carries only extracted audio and previewed instructions', async t => {
   let calls = 0;
   t.mock.method(globalThis, 'fetch', async (url, init) => {
     calls++;
     await assert.rejects(fs.stat((await fs.readFile(options.filePath, 'utf8')).trim()), { code: 'ENOENT' });
-    assert.equal(url, 'https://workspace.cn-beijing.maas.aliyuncs.com/api/v1/services/aigc/multimodal-generation/generation');
-    assert.equal(init.headers['X-DashScope-SSE'], 'disable');
+    assert.equal(url, baseUrl + '/chat/completions');
+    const { system, prompt } = analysisPrompt(10);
     assert.deepEqual(JSON.parse(init.body), {
-      model, input: { messages: [{ role: 'user', content: [
-        { type: 'text', text: audioInstructions(10) },
-        { type: 'input_audio', input_audio: { data: 'data:audio/m4a;base64,c291bmQ=', format: 'm4a' } },
-      ] }] }, parameters: { incremental_output: false },
+      model, modalities: ['text'], stream: true, stream_options: { include_usage: true },
+      reasoning_effort: 'none', response_format: { type: 'json_object' },
+      messages: [{ role: 'system', content: system }, { role: 'user', content: [
+        { type: 'input_audio', input_audio: { data: 'data:audio/aac;base64,c291bmQ=', format: 'aac' } },
+        { type: 'text', text: prompt },
+      ] }],
     });
-    return reply(JSON.stringify({ originalSubtitle: '今天我想到了一个问题。' }));
+    return reply(JSON.stringify({ originalSubtitle: '今天我想到了一个问题。\n\n后来我又想了想。' }));
   });
   const result = await analyze({ ...options, videoUrl: 'https://ignored.example/video', focus: 'legacy' });
   assert.equal(calls, 1);
   assert.equal(result.usage.total_tokens, 100);
-  assert.equal(result.originalSubtitle, '今天我想到了一个问题。');
+  assert.equal(result.originalSubtitle, '今天我想到了一个问题。\n\n后来我又想了想。');
 });
 test('invalid JSON is recoverable but incomplete output cannot replace a body', async t => {
   for (const finish of ['stop', 'length']) {
@@ -80,4 +83,12 @@ test('unknown models are rejected before any network or media processing', async
   try {
     await assert.rejects(analyze({ apiKey: 'key', baseUrl, model: 'qwen4-max', filePath: '/missing.mp4', duration: 10 }), /不在支持列表/);
   } finally { globalThis.fetch = original; }
+});
+
+test('an audio payload reaching the 10 MB Base64 limit never leaves the device', async t => {
+  const extractor = path.join(dir, 'oversized');
+  await fs.writeFile(extractor, '#!/bin/sh\ndd if=/dev/zero of="$2" bs=7500000 count=1\n', { mode: 0o700 });
+  const network = t.mock.method(globalThis, 'fetch', async () => assert.fail('unexpected upload'));
+  await assert.rejects(analyze({ ...options, extractor }), /10 MB/);
+  assert.equal(network.mock.callCount(), 0);
 });
