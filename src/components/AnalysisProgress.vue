@@ -1,5 +1,5 @@
 <template>
-  <section class="task-card" :class="task.status" aria-label="视频分析进度">
+  <section class="task-card" :class="task.status" aria-label="正文生成进度">
     <div class="task-heading"><strong>{{ heading }}</strong><span>已用 {{ elapsed }}</span></div>
     <p v-if="task.plan">{{ task.plan.model }} · {{ task.plan.method }}</p>
     <ol class="steps">
@@ -11,7 +11,7 @@
     <div v-if="task.status === 'running'" class="meter" :class="{ indeterminate: !measurable }" role="progressbar" :aria-label="heading" :aria-valuenow="measurable ? Math.round(task.percent) : undefined" :aria-valuemin="0" :aria-valuemax="100"><span :style="{ width: measurable ? `${task.percent}%` : '35%' }" /></div>
     <div class="task-detail"><span>{{ detail }}<template v-if="task.stage === 'analyze' && task.status === 'running' && task.lastActivityAt"> · 距上次响应 {{ Math.max(0, Math.floor((now - task.lastActivityAt) / 1000)) }} 秒</template></span><b v-if="measurable && task.status === 'running'">{{ Math.floor(task.percent) }}%</b></div>
     <p v-if="task.warning" class="warning">{{ task.warning }}</p>
-    <p v-if="task.status === 'failed'" class="help">原视频和已有笔记保留。确认提交方式并重新勾选后可重试，重试可能产生新的 API 费用。</p>
+    <p v-if="task.status === 'failed'" class="help">原视频和已有正文保留。确认提交方式并重新勾选后可重试，重试可能产生新的 API 费用。</p>
     <p v-if="task.status === 'cancelled'" class="help">已停止本次处理；服务商已接收的请求仍可能计费。</p>
   </section>
 </template>
@@ -25,11 +25,11 @@ onBeforeUnmount(() => clearInterval(timer));
 const measurable = computed(() => Number.isFinite(props.task.percent));
 const steps = computed(() => props.task.plan?.steps || []);
 const currentIndex = computed(() => steps.value.findIndex(step => step.id === props.task.stage));
-const heading = computed(() => props.task.status === 'complete' ? '个人笔记已完成' : props.task.status === 'cancelled' ? '任务已取消' : props.task.status === 'failed' ? `${steps.value[currentIndex.value]?.label || '处理'}未完成` : '正在生成个人笔记');
+const heading = computed(() => props.task.status === 'complete' ? '个人正文已完成' : props.task.status === 'cancelled' ? '任务已取消' : props.task.status === 'failed' ? `${steps.value[currentIndex.value]?.label || '处理'}未完成` : '正在生成个人正文');
 const elapsed = computed(() => { const seconds = Math.max(0, Math.floor(((props.task.finishedAt || now.value) - props.task.startedAt) / 1000)); return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`; });
 const bytes = value => `${(value / 1e6).toFixed(1)} MB`;
 const detail = computed(() => {
-  if (props.task.status === 'complete') return '报告已保存在本机，可查看、编辑和导出。';
+  if (props.task.status === 'complete') return '视频正文已保存在本机，可查看和编辑。';
   if (props.task.unit === 'bytes' && props.task.total > 0 && props.task.status === 'running') return Number.isFinite(props.task.current) ? `${bytes(props.task.current)} / ${bytes(props.task.total)}` : `本次传输约 ${bytes(props.task.total)} · 服务商未提供实时传输比例`;
   if (props.task.stage === 'analyze' && props.task.status === 'running') return '模型未提供完成比例，正在等待结果；耗时取决于视频长度和服务商负载。';
   if (props.task.status === 'running') return measurable.value ? '显示当前阶段的实际进度' : '当前阶段进行中';

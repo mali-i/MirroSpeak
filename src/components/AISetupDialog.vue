@@ -2,8 +2,8 @@
   <dialog ref="dialog" aria-labelledby="setup-title" @cancel="busy && $event.preventDefault()" @close="apiKey = ''">
     <form @submit.prevent="save">
       <h2 id="setup-title">{{ settings?.hasKey ? '管理通义千问连接' : '连接通义千问' }}</h2>
-      <p>视频分析、问答和朗读由阿里云百炼按用量计费。</p>
-      <p>录制视频默认保存在本机。每次分析前，你都需要确认是否将视频交由阿里云百炼分析。</p>
+      <p>正文整理和 AI 问答由阿里云百炼按用量计费。</p>
+      <p>录制视频默认保存在本机。每次生成正文前，你都需要确认是否将视频交由阿里云百炼整理正文。</p>
       <BailianPrivacy />
       <template v-if="settings">
         <section>
@@ -22,7 +22,7 @@
         <p>请从百炼控制台复制完整的 OpenAI 兼容地址。密钥将发送至此地址。</p>
         <details :open="!validModel">
           <summary>高级设置 · {{ selected?.label || '请重新选择模型' }}</summary>
-          <label for="ai-model">视频分析模型</label>
+          <label for="ai-model">正文生成模型</label>
           <select id="ai-model" v-model="model" :disabled="busy">
             <option v-for="item in MODEL_OPTIONS" :key="item.id" :value="item.id">{{ item.label }}</option>
           </select>

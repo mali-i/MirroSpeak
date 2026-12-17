@@ -1,7 +1,7 @@
 <template>
   <div class="voice-controls" :class="{ 'voice-controls-active': active }">
     <button v-if="!active" type="button" class="voice-start" aria-label="开始实时语音"
-      :title="disabled ? '请先结束当前操作' : !hasKey ? '请先配置百炼' : !hasContext ? '请先生成笔记或选用字幕' : '开始实时语音'"
+      :title="disabled ? '请先结束当前操作' : !hasKey ? '请先配置百炼' : !hasContext ? '请先勾选视频正文' : '开始实时语音'"
       :disabled="disabled || !hasContext || !hasKey" @click="start">
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 10v4m4-7v10m4-13v16m4-13v10m4-7v4" /></svg>
     </button>
@@ -30,7 +30,6 @@ import captureUrl from '../ai/realtime-capture.js?worker&url';
 
 const props = defineProps({
   videoId: { type: String, required: true },
-  reportId: String,
   hasSubtitle: Boolean,
   hasKey: Boolean,
   disabled: Boolean,
@@ -38,7 +37,7 @@ const props = defineProps({
 });
 const emit = defineEmits(['active-change', 'feedback', 'draft', 'turn']);
 const bridge = window.electronAPI;
-const hasContext = computed(() => props.hasSubtitle || !!props.reportId);
+const hasContext = computed(() => props.hasSubtitle);
 const state = ref('idle');
 const active = computed(() => state.value !== 'idle');
 const status = ref('');
@@ -139,7 +138,7 @@ async function start() {
     status.value = '正在连接百炼…';
     task.connecting = true;
     await invokeAI(bridge, 'video-voice-start', {
-      sessionId: task.id, videoId: props.videoId, reportId: props.reportId, position, includeSubtitle: props.hasSubtitle,
+      sessionId: task.id, videoId: props.videoId, position, includeSubtitle: props.hasSubtitle,
     });
   } catch (cause) {
     if (session === task) fail(cause.name === 'NotAllowedError' ? '无法访问麦克风，请检查系统的麦克风权限。' : cause.message);

@@ -1,6 +1,5 @@
 const sse = value => new Response(`data: ${JSON.stringify(value)}\n\n`, { headers: { 'Content-Type': 'text/event-stream' } });
 import test from 'node:test';
-import { wavFixture } from './helpers/wav.mjs';
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import os from 'node:os';
@@ -9,7 +8,7 @@ import { build } from 'esbuild';
 import { EventEmitter } from 'node:events';
 
 // Exercise real IPC orchestration with isolated in-memory Electron/Store boundaries.
-test('IPC lifecycle: private key, report versions, edits, relocation, and provider configuration', async () => {
+test('IPC lifecycle: private key, video text, edits, relocation, and provider configuration', async () => {
   const dir = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), 'videolog-ipc-')));
   const oldFetch = globalThis.fetch;
   const nativeWebSocket = globalThis.WebSocket;
@@ -46,12 +45,7 @@ test('IPC lifecycle: private key, report versions, edits, relocation, and provid
       b.onLoad({ filter: /.*/, namespace: 'mock' }, args => ({ contents: args.path === 'electron' ? electron : store }));
     } }] });
     const { registerAI, movedVideo } = await import(path.join(dir, 'main.mjs'));
-    globalThis.__aiTest.values.videos = [{
-      id: 'legacy-video', reports: [],
-      originalSubtitles: [{ reportId: 'old', text: '旧字幕' }, { reportId: 'latest', text: '当前字幕' }, { text: ' ' }],
-    }];
     registerAI({ withDirectoryAccess: async (_path, fn) => fn(), getDirectoryAccessForPath: target => target.startsWith(dir) ? { path: dir } : null });
-    assert.deepEqual(globalThis.__aiTest.values.videos[0], { id: 'legacy-video', reports: [], originalSubtitle: '当前字幕' });
     const events = [];
     const sender = Object.assign(new EventEmitter(), { mainFrame: {}, isDestroyed: () => false, send(_channel, event) { events.push(event); } });
     const senderEvent = { sender, senderFrame: sender.mainFrame };
@@ -91,30 +85,31 @@ test('IPC lifecycle: private key, report versions, edits, relocation, and provid
     await fs.writeFile(filePath, 'video');
     const original = (await invoke('open', { filePath })).data;
     assert.equal(original.sizeBytes, 5);
+    assert.deepEqual(globalThis.__aiTest.values.videos ?? [], []);
+    assert.equal((await invoke('open', { filePath })).data.id, original.id);
     assert.equal((await invoke('open', { id: original.id })).data.sizeBytes, 5);
     const created = await invoke('annotation-save', { id: original.id, annotation: { timeMs: 2000, text: '出处来自微博', links: [{ url: 'https://weibo.com/example', title: '原微博' }] } });
     assert.equal(created.success, true, created.error);
-    const annotation = created.data[0];
+    assert.equal(globalThis.__aiTest.values.videos.length, 1);
+    assert.deepEqual(await invoke('annotation-delete', { id: original.id, annotationId: created.data[0].id }), { success: true, data: [] });
+    assert.deepEqual(globalThis.__aiTest.values.videos, []);
+    const annotation = (await invoke('annotation-save', { id: original.id, annotation: { timeMs: 2000, text: '出处来自微博', links: created.data[0].links } })).data[0];
     assert.equal((await invoke('annotation-link', { url: 'javascript:alert(1)' })).success, false);
     assert.equal((await invoke('annotation-link', { url: annotation.links[0].url })).success, true);
     assert.equal(globalThis.__aiTest.openedUrl, annotation.links[0].url);
-    assert.equal(original.reports.length, 0);
+    assert.equal('reports' in original, false);
     assert.deepEqual((await invoke('open', { filePath })).data.annotations, [annotation]);
     const editedAnnotation = await invoke('annotation-save', { id: original.id, annotation: { ...annotation, text: '已核对：出处来自微博' } });
     assert.equal(editedAnnotation.data[0].id, annotation.id);
     assert.equal(editedAnnotation.data[0].createdAt, annotation.createdAt);
     Object.assign(annotation, editedAnnotation.data[0]);
-    const part = { title: '原意', text: '我的计划还没确定。', takeaway: '核心意思', type: '观点', sources: [{ startSeconds: 0, endSeconds: 5 }] };
     globalThis.__aiTest.urls = [];
     let modelSubtitle = '呃，我现在还不能确定。\n要再等等。';
     globalThis.fetch = async (url, options) => {
       globalThis.__aiTest.urls.push(url);
       if (options.method !== 'POST') return Response.json({ data: [{ id: 'qwen3.8-omni-flash' }] });
-      return sse({ choices: [{ index: 0, finish_reason: 'stop', delta: { content: JSON.stringify({ title: '笔记', summary: '摘要', schemaVersion: 2, originalSubtitle: modelSubtitle, uncertainties: [], materials: [part], notes: [part] }) } }] });
+      return sse({ choices: [{ index: 0, finish_reason: 'stop', delta: { content: JSON.stringify({ originalSubtitle: modelSubtitle }) } }] });
     };
-    const invalidFocus = await invoke('analyze', { filePath, duration: 10, focus: 42 });
-    assert.match(invalidFocus.error, /分析要求/);
-    assert.deepEqual(globalThis.__aiTest.urls, []);
     const analyzed = await invoke('analyze', { filePath, duration: 10 });
     assert.equal(analyzed.success, true, analyzed.error);
     assert.equal(events.at(-1).status, 'complete');
@@ -122,56 +117,20 @@ test('IPC lifecycle: private key, report versions, edits, relocation, and provid
     assert(events.every(event => event.plan.model === 'qwen3.8-omni-flash'));
     assert(events.every(event => !event.plan.steps.some(step => step.id === 'transcribe')));
     assert(events.at(-1).finishedAt >= events[0].startedAt);
-    const first = analyzed.data.reports[0];
-    const storedVideo = globalThis.__aiTest.values.videos.find(item => item.id === original.id);
-    storedVideo.originalSubtitles = [{ reportId: first.id, text: storedVideo.originalSubtitle }];
-    delete storedVideo.originalSubtitle;
-    const migratedAfterStartup = await invoke('open', { id: original.id });
-    assert.equal(migratedAfterStartup.data.originalSubtitle, analyzed.data.originalSubtitle);
-    assert.equal(migratedAfterStartup.data.originalSubtitles, undefined);
-    assert.equal(globalThis.__aiTest.values.videos.find(item => item.id === original.id).originalSubtitles, undefined);
-    assert.equal(first.originalSubtitle, undefined);
+    assert.equal('reports' in analyzed.data, false);
+    assert.equal(globalThis.__aiTest.values.videos.length, 1);
     assert.equal(analyzed.data.originalSubtitle, '呃，我现在还不能确定。\n要再等等。');
     assert.equal(analyzed.data.originalSubtitles, undefined);
-    const analysisFetch = globalThis.fetch;
-    let speechCalls = 0;
-    const wav = wavFixture();
-    const speechInput = { id: original.id, reportId: first.id, topic: 0, index: 0, requestId: 'read-one' };
-    globalThis.fetch = async (_url, options) => {
-      if (options.method === 'POST') { speechCalls++; return Response.json({ output: { audio: { url: 'https://audio.example/file.wav' } } }); }
-      assert.equal(options.headers, undefined);
-      return new Response(wav);
-    };
-    assert.equal((await invoke('tts', { ...speechInput, reportId: 'missing' })).success, false);
-    assert.equal(speechCalls, 0);
-    const spoken = await invoke('tts', speechInput);
-    assert.equal(spoken.success, true, spoken.error);
-    assert.equal(spoken.data.cached, false);
-    assert.equal((await invoke('tts', speechInput)).data.cached, true);
-    assert.equal(speechCalls, 1);
-    globalThis.fetch = async (_url, options) => new Promise((_resolve, reject) => {
-      options.signal.addEventListener('abort', () => reject(options.signal.reason), { once: true });
-    });
-    const pendingSpeech = invoke('tts', { ...speechInput, topic: null, requestId: 'cancel-me' });
-    await new Promise(resolve => setTimeout(resolve, 20));
-    assert.equal((await invoke('forget-key')).success, false);
-    await invoke('tts-cancel', { requestId: 'cancel-me' });
-    assert.equal((await pendingSpeech).success, false);
-    globalThis.fetch = analysisFetch;
-
-    await invoke('save', { id: original.id, reportId: first.id, notes: ['用户修改过的内容'] });
     const moved = path.join(dir, 'renamed.mp4'); await fs.rename(filePath, moved); movedVideo(filePath, moved);
     modelSubtitle = '再次分析得到的字幕。';
     const second = await invoke('analyze', { filePath: moved, duration: 10 });
     assert.equal(second.success, true, second.error);
     assert.equal(events.at(-1).status, 'complete');
     assert.equal(second.data.id, original.id);
-    assert.equal(second.data.reports.length, 2);
+    assert.equal('reports' in second.data, false);
     assert.equal(second.data.originalSubtitle, modelSubtitle);
     assert.equal(second.data.originalSubtitles, undefined);
     assert.deepEqual(second.data.annotations, [annotation]);
-    assert.equal(second.data.reports[0].notes[0].text, '用户修改过的内容');
-    assert.equal(second.data.reports[0].originalNotes[0].text, part.text);
     await invoke('test');
     const relocated = path.join(dir, 'relocated.mp4'); await fs.rename(moved, relocated);
     assert.equal((await invoke('open', { id: original.id })).data.missing, true);
@@ -210,16 +169,16 @@ test('IPC lifecycle: private key, report versions, edits, relocation, and provid
     assert(globalThis.__aiTest.urls.every(url => url.startsWith('https://new.example/compatible-mode/v1/')));
     modelSubtitle = '';
     const emptySubtitle = await invoke('analyze', { filePath: relocated, duration: 10 });
-    assert.equal(emptySubtitle.success, true, emptySubtitle.error);
-    assert.equal(emptySubtitle.data.originalSubtitle, proxied.data.originalSubtitle);
+    assert.match(emptySubtitle.error, /未识别到口述/);
+    assert.equal((await invoke('open', { id: original.id })).data.originalSubtitle, proxied.data.originalSubtitle);
     modelSubtitle = '补录的字幕。';
     const stored = globalThis.__aiTest.values.videos.find(item => item.id === original.id);
-    const json = JSON.stringify({ title: '恢复笔记', summary: '摘要', schemaVersion: 2, originalSubtitle: '我、我可能还得再等等。\n  目前还没决定。', uncertainties: [], materials: [], notes: [part] });
-    stored.pendingAnalysis = { response: { choices: [{ finish_reason: 'stop', message: { content: '```json\n' + json + '\n```' } }] }, duration: 10, model: 'qwen3.8-omni-flash', promptVersion: 5, sourceHash: stored.hash, createdAt: new Date().toISOString() };
+    const json = JSON.stringify({ originalSubtitle: '我、我可能还得再等等。\n  目前还没决定。' });
+    stored.pendingAnalysis = { response: { choices: [{ finish_reason: 'stop', message: { content: '```json\n' + json + '\n```' } }] }, sourceHash: stored.hash };
     const callsBeforeRecovery = globalThis.__aiTest.urls.length;
     const recovered = await invoke('recover', { id: original.id });
     assert.equal(recovered.success, true, recovered.error);
-    assert.equal(recovered.data.reports.at(-1).title, '恢复笔记');
+    assert.equal('reports' in recovered.data, false);
     assert.equal(recovered.data.pendingAnalysis, undefined);
     assert.equal(recovered.data.originalSubtitle, JSON.parse(json).originalSubtitle);
     assert.equal(recovered.data.originalSubtitles, undefined);
@@ -230,7 +189,7 @@ test('IPC lifecycle: private key, report versions, edits, relocation, and provid
     const savedSubtitle = await invoke('subtitle-save', subtitleEdit);
     assert.equal(savedSubtitle.data, subtitleEdit.text);
     const reopened = await invoke('open', { id: original.id });
-    assert.deepEqual(reopened.data.reports, recovered.data.reports);
+    assert.equal('reports' in reopened.data, false);
     assert.equal(reopened.data.originalSubtitle, savedSubtitle.data);
     assert.equal(reopened.data.originalSubtitles, undefined);
     const otherVideo = (await invoke('open', { filePath: other })).data;
@@ -257,7 +216,7 @@ test('IPC lifecycle: private key, report versions, edits, relocation, and provid
       receive(data) { this.dispatchEvent(new MessageEvent('message', { data: JSON.stringify(data) })); }
       close() { this.readyState = 3; this.dispatchEvent(new Event('close')); }
     };
-    const voiceRequest = { sessionId: 'voice-1', videoId: original.id, reportId: first.id, position: 7.4 };
+    const voiceRequest = { sessionId: 'voice-1', videoId: original.id, position: 7.4 };
     const oldCiphertext = globalThis.__aiTest.values.encryptedKey;
     globalThis.__aiTest.unreadableCiphertext = oldCiphertext;
     const failedVoice = await invoke('video-voice-start', voiceRequest);
@@ -267,7 +226,7 @@ test('IPC lifecycle: private key, report versions, edits, relocation, and provid
     assert.equal(socket, undefined);
     assert.equal((await invoke('configure', { apiKey: 'voice-test-key', model: 'qwen3.8-omni-flash',
       baseUrl: 'https://ws-test.cn-beijing.maas.aliyuncs.com/compatible-mode/v1' })).success, true);
-    assert.equal((await invoke('video-voice-start', { ...voiceRequest, reportId: 'other-video-report' })).success, false);
+    assert.equal((await invoke('video-voice-start', { ...voiceRequest, includeSubtitle: false })).success, false);
     const started = await invoke('video-voice-start', voiceRequest);
     assert.equal(started.success, true, started.error);
     assert.equal(socket.url, 'wss://ws-test.cn-beijing.maas.aliyuncs.com/api-ws/v1/realtime?model=qwen-audio-3.1-realtime-flash');
@@ -276,9 +235,9 @@ test('IPC lifecycle: private key, report versions, edits, relocation, and provid
     assert.equal(socket.sent[0].type, 'session.update');
     const context = JSON.parse(socket.sent[0].session.instructions.split('\n').at(-1));
     assert.equal(context.开始对话时的播放进度秒数, 7);
-    assert.equal(context.原字幕, (await invoke('open', { id: original.id })).data.originalSubtitle);
-    assert.match(context.视频笔记, /笔记/);
-    const videoTarget = { videoId: original.id, reportId: first.id };
+    assert.equal(context.视频正文, (await invoke('open', { id: original.id })).data.originalSubtitle);
+    assert.equal('视频笔记' in context, false);
+    const videoTarget = { videoId: original.id, subtitleVideoIds: [original.id] };
     const existingTurns = (await invoke('video-chat-open', videoTarget)).data.turns;
     assert.deepEqual(context.最近的问答.at(-1), { 问: existingTurns.at(-1).question, 答: existingTurns.at(-1).answer });
     assert.match((await invoke('video-chat', { ...videoTarget, question: '文字追问' })).error, /结束实时语音/);
@@ -313,7 +272,7 @@ test('IPC lifecycle: private key, report versions, edits, relocation, and provid
     assert.equal(savedVoice.mode, 'voice');
     assert.equal(savedVoice.question, '换个开场。');
     assert.equal(savedVoice.answer, '从一个故事讲起。');
-    assert.equal(savedVoice.sources.reports[0].reportId, first.id);
+    assert.deepEqual(savedVoice.sources, { subtitles: [{ videoId: original.id, name: reopened.data.name }] });
     socket.receive(finalRecognition);
 
     socket.receive({ type: 'input_audio_buffer.committed', item_id: 'question-2' });
@@ -353,10 +312,9 @@ async function testVideoChat(invoke, video, otherId) {
     assert.equal((await invoke('video-chat', { ...other, question: '引用原话', subtitleVideoIds: [video.id] })).success, false);
     assert.equal(requests.length, 0);
 
-    const reportId = video.reports.at(-1).id;
-    const first = await invoke('video-chat', { ...request, reportId, question: '视频讲了什么？' });
+    const first = await invoke('video-chat', { ...request, subtitleVideoIds: [video.id], question: '视频讲了什么？' });
     assert.equal(first.success, true, first.error);
-    assert.deepEqual(first.data[0].sources.reports.map(item => item.reportId), [reportId]);
+    assert.deepEqual(first.data[0].sources, { subtitles: [{ videoId: video.id, name: video.name }] });
     assert.deepEqual(JSON.parse(requests[0].messages.at(-1).content).context.currentVideo, { videoId: video.id, name: video.name });
     assert.doesNotMatch(JSON.stringify(requests[0]), /data:;base64|video_url/);
 

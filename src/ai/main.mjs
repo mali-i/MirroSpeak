@@ -1,7 +1,4 @@
-import { normalizeAnalysisFocus } from './analysis-prompt.mjs';
 import { videoInputIssue, exceedsInlineLimit } from './video-input.mjs';
-import { readingChunks } from '../tts/text.mjs';
-import { synthesize } from '../tts/service.mjs';
 import { isSecureStorageAvailable } from './storage-security.mjs';
 import { app, ipcMain, dialog, safeStorage, shell } from 'electron';
 import Store from 'electron-store';
@@ -11,9 +8,8 @@ import { createAnalysisPlan } from './progress.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
-import { fingerprint, identify, markdown } from './core.mjs';
-import { parseReportResponse } from './report-response.mjs';
-import { subtitleText } from './subtitles.mjs';
+import { fingerprint, identify } from './core.mjs';
+import { parseSubtitleResponse } from './subtitle-response.mjs';
 import { analyze, askAboutRecording, checkConnection, setRequestTransport } from './qwen.mjs';
 import { videoChats } from './recording-chat.mjs';
 import { openVideoRealtime, realtimeUrl, trackVoiceTurns, videoSessionConfig } from './video-realtime.mjs';
@@ -21,26 +17,26 @@ import { DEFAULT_BASE_URL, DEFAULT_MODEL, normalizeBaseUrl } from './endpoint.mj
 
 // Separate from generic renderer-accessible configuration.
 const database = new Store({ name: 'video-notes' });
-function records() {
-  const videos = database.get('videos', []);
-  if (!videos.some(record => Object.hasOwn(record, 'originalSubtitles'))) return videos;
-
-  const normalized = videos.map(record => {
-    if (!Object.hasOwn(record, 'originalSubtitles')) return record;
-    const text = subtitleText(record);
-    if (text) record.originalSubtitle = text;
-    delete record.originalSubtitles;
-    return record;
-  });
-  database.set('videos', normalized);
-  return normalized;
-}
-const subtitleRequiredSince = 5;
+// Merely opening a file should not create a persistent video entry.
+const opened = new Map();
+const records = () => [...database.get('videos', []), ...opened.values()];
 const conversations = videoChats(database, records);
-const writeRecord = record => database.set('videos', [...records().filter(item => item.id !== record.id), record]);
-function saveAnalysis(record, { originalSubtitle, ...report }) {
-  record.reports.push(report);
-  if (originalSubtitle?.trim()) record.originalSubtitle = originalSubtitle;
+
+function writeRecord(record) {
+  const saved = database.get('videos', []);
+  const keep = record.originalSubtitle || record.annotations?.length || record.pendingAnalysis
+    || database.get('videoChats', []).some(session => session.videoId === record.id && session.turns.length);
+  if (!keep) {
+    opened.set(record.id, record);
+    if (saved.some(item => item.id === record.id)) database.set('videos', saved.filter(item => item.id !== record.id));
+    return;
+  }
+  database.set('videos', [...saved.filter(item => item.id !== record.id), record]);
+  opened.delete(record.id);
+}
+
+function saveAnalysis(record, { originalSubtitle }) {
+  record.originalSubtitle = originalSubtitle;
   delete record.pendingAnalysis;
   writeRecord(record);
   return record;
@@ -75,15 +71,13 @@ export function movedVideo(sourcePath, targetPath) {
   }
 }
 let active = null;
-const speechTasks = new Map();
 const chatTasks = new Map();
 
 export function registerAI({ withDirectoryAccess, getDirectoryAccessForPath, fetch: fetchImpl }) {
-  records();
   if (fetchImpl) setRequestTransport(fetchImpl);
   const handle = (name, fn) => ipcMain.handle(`ai:${name}`, async (event, data) => {
     try { return { success: true, data: await fn(data, event) }; }
-    catch (error) { return { success: false, recoverable: error.code === 'REPORT_RESPONSE_INVALID' && error.recoverable !== false, error: error.name === 'AbortError' ? '任务已取消。' : error.name === 'TimeoutError' ? '任务超时，请手动重试。' : error.message }; }
+    catch (error) { return { success: false, recoverable: error.code === 'SUBTITLE_RESPONSE_INVALID' && error.recoverable !== false, error: error.name === 'AbortError' ? '任务已取消。' : error.name === 'TimeoutError' ? '任务超时，请手动重试。' : error.message }; }
   });
   const checkedPath = async target => {
     if (typeof target !== 'string' || !/\.(mp4|webm)$/i.test(target)) throw new Error('请选择 MP4 或 WebM 视频。');
@@ -137,7 +131,7 @@ export function registerAI({ withDirectoryAccess, getDirectoryAccessForPath, fet
       if ([...voiceSessions.values()].some(task => task.videoId === input.videoId)) throw new Error('请先结束实时语音。');
       return conversations.context(input);
     }, (data, answer) => conversations.saveTurn(input.videoId, data, answer)));
-  handle('video-voice-start', ({ sessionId, videoId, reportId, position, includeSubtitle }, event) => {
+  handle('video-voice-start', ({ sessionId, videoId, position, includeSubtitle }, event) => {
     const { sender, senderFrame } = event;
     if (senderFrame !== sender.mainFrame || typeof sessionId !== 'string' || !sessionId || sessionId.length > 80) {
       throw new Error('实时语音会话无效。');
@@ -148,7 +142,7 @@ export function registerAI({ withDirectoryAccess, getDirectoryAccessForPath, fet
     const apiKey = key();
     const url = realtimeUrl(configuredBaseUrl());
     const { config, sources } = videoSessionConfig(records().find(item => item.id === videoId), {
-      reportId, position, includeSubtitle: includeSubtitle !== false, history: conversations.recentHistory(videoId),
+      position, includeSubtitle: includeSubtitle !== false, history: conversations.recentHistory(videoId),
     });
     voiceSessions.get(sender)?.connection.stop();
 
@@ -199,33 +193,6 @@ export function registerAI({ withDirectoryAccess, getDirectoryAccessForPath, fet
     const task = voiceSessions.get(sender);
     if (task && senderFrame === sender.mainFrame && task.sessionId === data?.sessionId) task.connection.append(data.pcm);
   });
-  handle('tts-cancel', ({ requestId }, event) => {
-    const task = speechTasks.get(event.sender);
-    if (task?.requestId === requestId) task.controller.abort();
-  });
-  handle('tts', async ({ id, reportId, topic = null, index, requestId }, event) => {
-    if (typeof requestId !== 'string' || requestId.length > 100 || !requestId) throw new Error('朗读任务无效。');
-    if (speechTasks.has(event.sender)) throw new Error('请等待上一段朗读任务停止后重试。');
-    const report = records().find(item => item.id === id)?.reports.find(item => item.id === reportId);
-    if (!report || report.schemaVersion !== 2) throw new Error('笔记版本不存在。');
-    const chunks = readingChunks(report, topic);
-    if (!Number.isInteger(index) || !chunks[index]) throw new Error('朗读段落不存在。');
-    const apiKey = key(), baseUrl = configuredBaseUrl();
-    const controller = new AbortController();
-    speechTasks.set(event.sender, { requestId, controller });
-    const destroyed = () => controller.abort();
-    event.sender.once?.('destroyed', destroyed);
-    const timer = setTimeout(() => controller.abort(new DOMException('朗读超时', 'TimeoutError')), 90000);
-    try {
-      return await synthesize({ text: chunks[index].text, apiKey, baseUrl,
-        cacheDir: path.join(app.getPath('userData'), 'tts-cache'), signal: controller.signal,
-        fetchAudio: fetchImpl || ((...args) => globalThis.fetch(...args)) });
-    } finally {
-      clearTimeout(timer);
-      event.sender.removeListener?.('destroyed', destroyed);
-      speechTasks.delete(event.sender);
-    }
-  });
   handle('settings', () => publicSettings());
   function validateSettings({ apiKey = '', model, baseUrl }) {
     getModelProfile(model);
@@ -245,7 +212,7 @@ export function registerAI({ withDirectoryAccess, getDirectoryAccessForPath, fet
   });
   let verifying = false;
   function ensureIdle() {
-    if (verifying || active || speechTasks.size || chatTasks.size || voiceSessions.size) throw new Error('请等待当前任务结束后再修改配置。');
+    if (verifying || active || chatTasks.size || voiceSessions.size) throw new Error('请等待当前任务结束后再修改配置。');
   }
   handle('configure', async draft => {
     ensureIdle();
@@ -276,7 +243,7 @@ export function registerAI({ withDirectoryAccess, getDirectoryAccessForPath, fet
   handle('open', async ({ filePath, id }) => {
     if (filePath) return resolve(filePath);
     const record = records().find(item => item.id === id);
-    if (!record) throw new Error('未找到报告。');
+    if (!record) throw new Error('未找到视频记录。');
     // Never play a replacement file against old timestamps.
     let sizeBytes;
     try {
@@ -289,7 +256,7 @@ export function registerAI({ withDirectoryAccess, getDirectoryAccessForPath, fet
   });
   handle('relink', async ({ id }) => {
     const record = records().find(item => item.id === id);
-    if (!record) throw new Error('报告不存在。');
+    if (!record) throw new Error('视频记录不存在。');
     const result = await dialog.showOpenDialog({ title: '选择原视频以恢复关联', properties: ['openFile'], filters: [{ name: 'Video', extensions: ['mp4', 'webm'] }], securityScopedBookmarks: process.mas });
     if (result.canceled) return null;
     const filePath = result.filePaths[0];
@@ -304,9 +271,7 @@ export function registerAI({ withDirectoryAccess, getDirectoryAccessForPath, fet
     } finally { stop(); }
   });
   handle('cancel', () => { active?.abort(); });
-  handle('analyze', async ({ filePath, duration, videoUrl, focus: input }, event) => {
-    const focus = normalizeAnalysisFocus(input);
-    const analysisPromptVersion = focus ? 6 : 5;
+  handle('analyze', async ({ filePath, duration, videoUrl }, event) => {
     if (active) throw new Error('已有视频正在分析，请等待或取消。');
     if (!Number.isFinite(duration) || duration <= 0) throw new Error('视频时长无效，请等待播放器加载时长。');
     const apiKey = key();
@@ -334,23 +299,24 @@ export function registerAI({ withDirectoryAccess, getDirectoryAccessForPath, fet
         const compressor = compress ? path.join(app.isPackaged ? path.dirname(process.execPath)
           : path.join(app.getAppPath(), 'native', '.build'), 'MirroVideoCompressor') : undefined;
         if (compress) Object.assign(plan, createAnalysisPlan(model, videoUrl, true));
-        const report = await analyze({ apiKey, baseUrl, videoUrl, focus, model, compressor, filePath: record.path, duration, signal: controller.signal, progress, onInvalidResponse: (response, inputMetadata) => {
+        const result = await analyze({ apiKey, baseUrl, videoUrl, model, compressor, filePath: record.path, duration, signal: controller.signal, progress, onInvalidResponse: (response, inputMetadata) => {
           const current = records().find(item => item.id === record.id) || record;
-          writeRecord({ ...current, pendingAnalysis: { response, ...inputMetadata, duration, model, baseUrl, promptVersion: analysisPromptVersion, sourceHash: record.hash, createdAt: new Date().toISOString() } });
+          if (inputMetadata.canReparse) {
+            writeRecord({ ...current, pendingAnalysis: { response, sourceHash: record.hash } });
+          }
         } });
         controller.signal.throwIfAborted();
-        progress({ stage: 'save', message: '正在复核原视频并保存笔记…' });
-        if (await fingerprint(record.path, controller.signal) !== record.hash) throw new Error('分析期间视频发生变化，报告未保存。');
-        const version = { ...report, id: crypto.randomUUID(), createdAt: new Date().toISOString(), model, baseUrl, sourceHash: record.hash, duration, promptVersion: analysisPromptVersion };
+        progress({ stage: 'save', message: '正在复核原视频并保存正文…' });
+        if (await fingerprint(record.path, controller.signal) !== record.hash) throw new Error('分析期间视频发生变化，正文未保存。');
         const current = records().find(item => item.id === record.id) || record;
-        return saveAnalysis(current, version);
+        return saveAnalysis(current, result);
       });
     } catch (error) {
       failure = error; failedStage = currentStage; throw error;
     } finally {
       clearTimeout(timeout);
       active = null;
-      progress({ stage: failure ? failedStage : 'complete', status: failure ? (failure.name === 'AbortError' ? 'cancelled' : 'failed') : 'complete', message: failure ? (failure.name === 'AbortError' ? '任务已取消。' : '处理未完成，请查看下方错误。') : '个人笔记已保存。', finishedAt: Date.now() });
+      progress({ stage: failure ? failedStage : 'complete', status: failure ? (failure.name === 'AbortError' ? 'cancelled' : 'failed') : 'complete', message: failure ? (failure.name === 'AbortError' ? '任务已取消。' : '处理未完成，请查看下方错误。') : '视频正文已保存。', finishedAt: Date.now() });
     }
   });
   handle('recover', ({ id }) => {
@@ -358,26 +324,13 @@ export function registerAI({ withDirectoryAccess, getDirectoryAccessForPath, fet
     const record = records().find(item => item.id === id);
     const pending = record?.pendingAnalysis;
     if (!pending || pending.sourceHash !== record.hash) throw new Error('没有可以重新解析的本地响应。');
-    const report = parseReportResponse(pending.response, pending.duration, { requireSubtitle: pending.promptVersion >= subtitleRequiredSince });
-    const { response, ...metadata } = pending;
-    return saveAnalysis(record, { ...report, promptVersion: 4, ...metadata, id: crypto.randomUUID(), usage: response.usage || null });
-  });
-  handle('save', ({ id, reportId, notes }) => {
-    const record = records().find(item => item.id === id);
-    const report = record?.reports.find(item => item.id === reportId);
-    if (!report || !Array.isArray(notes) || notes.length !== report.notes.length) throw new Error('笔记版本不存在。');
-    if (notes.some(text => typeof text !== 'string' || text.length > 100000)) throw new Error('笔记内容过长。');
-    report.originalNotes ||= structuredClone(report.notes);
-    report.notes = report.notes.map((item, index) => ({ ...item, text: notes[index] }));
-    report.editedAt = new Date().toISOString();
-    writeRecord(record);
-    return record;
+    return saveAnalysis(record, parseSubtitleResponse(pending.response));
   });
   handle('subtitle-save', ({ id, text }) => {
-    if (typeof text !== 'string' || !text.trim()) throw new Error('原字幕不能为空。');
-    if (text.length > 2 * 1024 * 1024) throw new Error('原字幕内容过长。');
+    if (typeof text !== 'string' || !text.trim()) throw new Error('视频正文不能为空。');
+    if (text.length > 2 * 1024 * 1024) throw new Error('视频正文内容过长。');
     const record = records().find(item => item.id === id);
-    if (!record?.originalSubtitle) throw new Error('该视频暂无原字幕。');
+    if (!record?.originalSubtitle) throw new Error('该视频暂无视频正文。');
     record.originalSubtitle = text;
     writeRecord(record);
     return text;
@@ -402,20 +355,4 @@ export function registerAI({ withDirectoryAccess, getDirectoryAccessForPath, fet
     return record.annotations;
   });
   handle('annotation-link', async ({ url }) => { await shell.openExternal(externalUrl(url)); });
-  handle('frame', ({ id, reportId, index, image }) => {
-    const record = records().find(item => item.id === id);
-    const report = record?.reports.find(item => item.id === reportId);
-    if (!report || !Number.isInteger(index) || index < 0 || index >= Math.min(6, report.notes.length) || typeof image !== 'string' || image.length > 150000 || !/^data:image\/jpeg;base64,[A-Za-z0-9+/=]+$/.test(image)) throw new Error('无效的关键帧。');
-    report.frames ||= {};
-    report.frames[index] = image;
-    writeRecord(record);
-  });
-  handle('export', async ({ id, reportId }) => {
-    const record = records().find(item => item.id === id);
-    const report = record?.reports.find(item => item.id === reportId);
-    if (!report) throw new Error('报告不存在。');
-    const result = await dialog.showSaveDialog({ defaultPath: '个人笔记.md', filters: [{ name: 'Markdown', extensions: ['md'] }] });
-    if (!result.canceled) await fs.promises.writeFile(result.filePath, markdown(report), 'utf8');
-    return !result.canceled;
-  });
 }

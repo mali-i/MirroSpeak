@@ -1,0 +1,52 @@
+function invalid(message, recoverable = true) {
+  const error = new Error(message);
+  error.code = 'SUBTITLE_RESPONSE_INVALID';
+  error.recoverable = recoverable;
+  return error;
+}
+
+// Only remove presentation wrappers. Never repair missing fields or truncated JSON.
+export function parseSubtitleText(text) {
+  const value = text.replace(/^\uFEFF/, '').trim();
+  try { return JSON.parse(value); } catch { /* inspect wrappers */ }
+  const blocks = [...value.matchAll(/```(?:json)?\s*\n?([\s\S]*?)```/gi)];
+  if (blocks.length === 1) {
+    try { return JSON.parse(blocks[0][1].trim()); } catch { throw invalid('正文的 JSON 代码块语法不完整或无效，已保留响应，可重新解析或重新分析。'); }
+  }
+  // Locate complete outer objects while respecting quotes and escaped braces.
+  const objects = [];
+  let start = -1, depth = 0, quoted = false, escaped = false;
+  for (let index = 0; index < value.length; index++) {
+    const char = value[index];
+    if (start < 0) { if (char === '{') { start = index; depth = 1; } continue; }
+    if (quoted) {
+      if (escaped) escaped = false;
+      else if (char === '\\') escaped = true;
+      else if (char === '"') quoted = false;
+      continue;
+    }
+    if (char === '"') quoted = true;
+    else if (char === '{') depth++;
+    else if (char === '}' && --depth === 0) {
+      try { objects.push(JSON.parse(value.slice(start, index + 1))); } catch { throw invalid('模型返回的 JSON 语法无效，未自动修补内容。'); }
+      start = -1;
+    }
+  }
+  if (start >= 0) throw invalid('正文的 JSON 内容未闭合，可能被截断，未保存不完整正文。');
+  if (objects.length !== 1) throw invalid(objects.length ? '响应包含多份 JSON，无法确定应保存哪一份。' : '模型返回了文本，但没有可解析的 JSON 正文。中转站可能未传递结构化输出参数。');
+  return objects[0];
+}
+
+export function parseSubtitleResponse(response) {
+  if (response?.error) throw invalid('服务商返回错误对象，未生成正文。', false);
+  const choice = response?.choices?.[0];
+  if (!choice) throw invalid('服务商响应缺少文本候选结果，请检查 Qwen-Omni 接口配置。', false);
+  if (choice.finish_reason === 'length') throw invalid('模型达到输出上限，正文被截断，未保存不完整正文。', false);
+  const text = choice.message?.content;
+  if (typeof text !== 'string' || !text.trim()) throw invalid('服务商未返回正文，当前响应无法重新解析为正文。', false);
+  if (choice.finish_reason !== 'stop') throw invalid('模型未正常完成输出，未保存不完整正文。', false);
+  const raw = parseSubtitleText(text);
+  if (typeof raw?.originalSubtitle !== 'string') throw invalid('模型未返回有效的视频正文字段。', false);
+  if (!raw.originalSubtitle.trim()) throw invalid('未识别到口述内容，未保存新正文。', false);
+  return { originalSubtitle: raw.originalSubtitle };
+}

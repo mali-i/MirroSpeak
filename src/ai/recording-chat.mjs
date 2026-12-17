@@ -1,14 +1,7 @@
 import { randomUUID } from 'node:crypto';
-import { markdown } from './core.mjs';
-
-export function reportMaterial(record, reportId) {
-  const report = record?.reports.find(item => item.id === reportId && item.schemaVersion === 2);
-  if (!report) throw new Error('找不到被引用的分析版本。');
-  return { videoId: record.id, reportId, name: record.name, title: report.title, text: markdown(report).slice(0, 24000) };
-}
 
 export function subtitleMaterial(record) {
-  if (!record?.originalSubtitle) throw new Error('选中的视频暂无原字幕。');
+  if (!record?.originalSubtitle) throw new Error('当前视频暂无正文。');
   return { videoId: record.id, name: record.name, text: record.originalSubtitle };
 }
 
@@ -36,29 +29,26 @@ export function videoChats(database, videos) {
       requireVideo(videoId);
       return { turns: history(videoId) };
     },
-    context({ videoId, reportId, subtitleVideoIds = [], question }) {
+    context({ videoId, subtitleVideoIds = [], question }) {
       const current = requireVideo(videoId);
       if (!Array.isArray(subtitleVideoIds) || new Set(subtitleVideoIds).size !== subtitleVideoIds.length
           || subtitleVideoIds.some(id => id !== videoId)) {
-        throw new Error('选择的原字幕无效。');
+        throw new Error('选择的视频正文无效。');
       }
-      if (!reportId && !subtitleVideoIds.includes(videoId)) throw new Error('请先为当前视频生成笔记或添加原字幕。');
+      if (!subtitleVideoIds.includes(videoId)) throw new Error('请先为当前视频生成正文。');
       if (typeof question !== 'string' || !question.trim() || question.trim().length > 4000) {
         throw new Error('问题不能为空，最多 4000 字。');
       }
-      const reports = reportId ? [reportMaterial(current, reportId)] : [];
-      const subtitles = subtitleVideoIds.length ? [subtitleMaterial(current)] : [];
+      const subtitles = [subtitleMaterial(current)];
       return {
         question: question.trim(),
         context: {
           currentVideo: { videoId, name: current.name },
-          reports,
-          ...(subtitles.length && { subtitles }),
+          subtitles,
         },
         history: recentHistory(videoId),
         sources: {
-          reports: sourceReferences(reports),
-          ...(subtitles.length && { subtitles: sourceReferences(subtitles) }),
+          subtitles: sourceReferences(subtitles),
         },
       };
     },

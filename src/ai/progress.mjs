@@ -10,7 +10,7 @@ export function createAnalysisPlan(model, videoUrl, compress = false) {
       { id: 'prepare', label: compress ? '压缩副本' : '准备素材' },
       { id: 'upload', label: videoUrl?.trim() ? '提交素材链接' : '提交素材' },
       { id: 'analyze', label: '理解与整理' },
-      { id: 'save', label: '保存笔记' },
+      { id: 'save', label: '保存正文' },
     ],
   };
 }

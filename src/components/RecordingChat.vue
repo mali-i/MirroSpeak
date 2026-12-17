@@ -28,10 +28,9 @@
               <ChatReply :text="turn.answer" />
               <div class="reply-actions">
                 <button type="button" class="quiet" @click="copyReply(turn)">{{ copiedTurn === turn.id ? '已复制' : '复制回复' }}</button>
-                <details v-if="turn.sources?.reports?.length || turn.sources?.subtitles?.length" class="reply-sources">
+                <details v-if="turn.sources?.subtitles?.length" class="reply-sources">
                   <summary>本轮引用</summary>
                   <ul>
-                    <li v-for="source in turn.sources.reports" :key="source.reportId">{{ source.name }} · {{ source.title }}</li>
                     <li v-for="source in turn.sources.subtitles" :key="source.videoId">视频正文 · {{ source.name }}</li>
                   </ul>
                 </details>
@@ -72,12 +71,11 @@
           @keydown.enter="onEnter" />
         <div class="composer-toolbar">
           <div v-show="!voiceActive" class="context" aria-label="本轮上下文">
-            <span v-if="report" class="context-chip" :title="report.title">笔记{{ reportVersion ? ` v${reportVersion}` : '' }} · {{ report.title }}</span>
             <label v-if="hasSubtitle" class="context-chip subtitle-toggle">
               <input v-model="currentSubtitle" type="checkbox" :disabled="busy" /> {{ draftDirty ? '已保存的正文' : '视频正文' }}
             </label>
           </div>
-          <VideoVoiceChat v-if="getVoicePosition" ref="voiceControl" :video-id="videoId" :report-id="report?.id"
+          <VideoVoiceChat v-if="getVoicePosition" ref="voiceControl" :video-id="videoId"
             :has-subtitle="hasSubtitle && currentSubtitle" :has-key="hasKey" :disabled="(!voiceActive && busy) || !!loadError"
             :get-position="getVoicePosition" @active-change="voiceChanged" @feedback="voiceFeedback = $event"
             @draft="updateVoiceDraft" @turn="saveVoiceTurn" />
@@ -108,8 +106,6 @@ import VideoVoiceChat from './VideoVoiceChat.vue';
 
 const props = defineProps({
   videoId: { type: String, required: true },
-  report: Object,
-  reportVersion: Number,
   hasSubtitle: Boolean,
   hasKey: Boolean,
   active: Boolean,
@@ -131,7 +127,7 @@ const showLatest = ref(false);
 const copiedTurn = ref('');
 const voiceControl = ref(null), voiceActive = ref(false), voiceFeedback = ref(null), voiceDrafts = ref([]);
 
-const hasContext = computed(() => !!(props.report || (props.hasSubtitle && currentSubtitle.value)));
+const hasContext = computed(() => props.hasSubtitle && currentSubtitle.value);
 const busy = computed(() => loading.value || !!pendingQuestion.value || voiceActive.value);
 const canSend = computed(() => !busy.value && !loadError.value && props.hasKey && hasContext.value && !!question.value.trim());
 const suggestions = [
@@ -230,7 +226,6 @@ async function ask() {
   try {
     turns.value = await call('video-chat', {
       videoId: props.videoId,
-      reportId: props.report?.id,
       subtitleVideoIds: props.hasSubtitle && currentSubtitle.value ? [props.videoId] : [],
       question: pendingQuestion.value,
     });
@@ -264,8 +259,7 @@ async function copyReply(turn) {
 onBeforeUnmount(() => {
   if (pendingQuestion.value) call('video-chat-cancel', { videoId: props.videoId }).catch(() => {});
 });
-function focusQuestion(topic) {
-  if (topic && !question.value && !pendingQuestion.value) question.value = `请结合视频解释「${topic}」的核心观点和依据。`;
+function focusQuestion() {
   questionInput.value?.focus();
 }
 defineExpose({ focusQuestion, canLeave: () => !pendingQuestion.value, stopVoice });

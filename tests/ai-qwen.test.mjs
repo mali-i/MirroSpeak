@@ -1,4 +1,4 @@
-import { analysisPrompt, MAX_ANALYSIS_FOCUS } from '../src/ai/analysis-prompt.mjs';
+import { analysisPrompt } from '../src/ai/analysis-prompt.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
@@ -30,7 +30,7 @@ test('Qwen SDK submits complete local video with text output and retains usage',
     assert.deepEqual(content.map(part => part.type), ['video_url', 'text']);
     assert.equal(content[0].video_url.url, 'data:video/mp4;base64,' + Buffer.from('video-and-audio').toString('base64'));
     const prompt = content[1].text;
-    assert.match(prompt, /综合画面和声音/);
+    assert.doesNotMatch(prompt, /笔记|notes|materials|summary|schemaVersion/);
     assert.match(prompt, /将用户在视频日志中的口述整理成一篇连贯、易读的正文，写入 originalSubtitle 字段/);
     assert.match(prompt, /以视频音轨中的用户口述为依据/);
     assert.match(prompt, /如果视频中没有用户口述，返回空字符串/);
@@ -39,7 +39,7 @@ test('Qwen SDK submits complete local video with text output and retains usage',
   };
   try {
     const result = await analyze({ apiKey: 'test-key', baseUrl, filePath, duration: 10 });
-    assert.equal(result.title, '笔记'); assert.equal(result.usage.total_tokens, 100);
+    assert.equal(result.title, undefined); assert.equal(result.usage.total_tokens, 100);
     assert.equal(result.originalSubtitle, report.originalSubtitle);
     assert.equal(result.speechSource, 'video-audio');
     assert.equal(result.inputMode, 'inline'); assert.equal(result.compressed, false);
@@ -145,22 +145,11 @@ echo 75
   assert.equal(await fs.readFile(filePath, 'utf8'), 'original');
 });
 
-test('analysis focus is optional, bounded and leaves the default instructions unchanged', () => {
-  const baseline = analysisPrompt(10);
-  assert.deepEqual(analysisPrompt(10, '  '), baseline);
-  assert.match(baseline.prompt, /不评价演讲能力/);
-  assert.throws(() => analysisPrompt(10, {}), /分析要求/);
-  assert.throws(() => analysisPrompt(10, 'a'.repeat(MAX_ANALYSIS_FOCUS + 1)), /分析要求/);
-});
-
-test('custom analysis sends exactly the previewed instructions with the fixed output schema', async () => {
+test('analysis sends only the previewed body instructions even with a legacy focus', async () => {
   const original = globalThis.fetch;
-  const focus = '分析我的口头禅。\n请举例说明“那个”的使用。';
-  const preview = analysisPrompt(18.5, focus);
-  assert.match(preview.prompt, /首个主题/);
-  assert.ok(preview.prompt.includes(JSON.stringify(focus)));
-  assert.doesNotMatch(preview.prompt, /不评价演讲能力/);
-  assert.match(preview.system, /不得更改输出结构/);
+  const focus = '分析我的口头禅';
+  const preview = analysisPrompt(18.5);
+  assert.doesNotMatch(preview.system + preview.prompt, /笔记|notes|materials|summary|schemaVersion|分析我的口头禅/);
   let body;
   globalThis.fetch = async (_url, init) => {
     body = JSON.parse(init.body);

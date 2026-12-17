@@ -4,7 +4,7 @@
       <h2 id="ai-title">AI 服务</h2>
       <span v-if="settings?.hasKey" class="badge">✓ 已配置</span>
     </header>
-    <p>通义千问提供视频分析、问答和朗读，费用由阿里云百炼按用量收取。</p>
+    <p>通义千问提供正文整理和 AI 问答，费用由阿里云百炼按用量收取。</p>
     <div v-if="settings" class="connection">
       <div>
         <strong>阿里云百炼</strong>
@@ -18,7 +18,7 @@
     </div>
     <button v-if="!settings && !busy" @click="load">重新加载</button>
     <p v-if="message" role="status" :class="{ error: failed }">{{ message }}</p>
-    <p>使用 AI 时会按功能发送视频或链接、文本或麦克风音频。笔记保存在本机。</p>
+    <p>使用 AI 时会按功能发送视频或链接、文本或麦克风音频。正文保存在本机。</p>
     <AISetupDialog ref="setup" @saved="showSuccess" />
   </section>
 </template>
@@ -50,7 +50,7 @@ function test() {
   });
 }
 function forget() {
-  if (!window.confirm('从本机删除密钥？已有笔记将保留，百炼账户中的密钥仍然有效。')) return;
+  if (!window.confirm('从本机删除密钥？已有正文将保留，百炼账户中的密钥仍然有效。')) return;
   return run('正在删除…', async () => {
     publishAISettings(await invokeAI(window.electronAPI, 'forget-key'));
     message.value = '已从本机删除密钥。';

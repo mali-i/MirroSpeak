@@ -1,6 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { reportMaterial, sourceReferences, subtitleMaterial } from './recording-chat.mjs';
-import { subtitleText } from './subtitles.mjs';
+import { sourceReferences, subtitleMaterial } from './recording-chat.mjs';
 
 export const REALTIME_MODEL = 'qwen-audio-3.1-realtime-flash';
 const workspaceHost = /^[a-z0-9-]+\.(cn-beijing|ap-southeast-1)\.maas\.aliyuncs\.com$/;
@@ -21,25 +20,21 @@ function excerpt(text, limit) {
   return `${text.slice(0, limit - endLength)}\n[中间部分已省略]\n${text.slice(-endLength)}`;
 }
 
-export function videoSessionConfig(record, { reportId, position, history = [], includeSubtitle = true }) {
+export function videoSessionConfig(record, { position, history = [], includeSubtitle = true }) {
   if (!record) throw new Error('找不到当前视频。');
-  const subtitle = includeSubtitle && subtitleText(record).trim() ? subtitleMaterial(record) : null;
-  const report = reportId ? reportMaterial(record, reportId) : null;
-  const subtitles = subtitle?.text.trim();
-  const notes = report?.text.trim();
-  if (!subtitles && !notes) throw new Error('请先为当前视频生成笔记或原字幕。');
+  if (!includeSubtitle) throw new Error('请先勾选视频正文。');
+  const subtitle = subtitleMaterial(record);
   const context = {
     视频: record.name,
     ...(Number.isFinite(position) && position >= 0 && { 开始对话时的播放进度秒数: Math.floor(position) }),
-    ...(subtitles && { 原字幕: excerpt(subtitles, notes ? 14000 : 20000) }),
-    ...(notes && { 视频笔记: excerpt(notes, subtitles ? 6000 : 20000) }),
+    视频正文: excerpt(subtitle.text, 20000),
     ...(history.length && { 最近的问答: history.slice(-4).map(({ question, answer }) => ({
       问: excerpt(question, 500),
       答: excerpt(answer, 1000),
     })) }),
   };
   return {
-    sources: { reports: sourceReferences(report ? [report] : []), subtitles: sourceReferences(subtitle ? [subtitle] : []) },
+    sources: { subtitles: sourceReferences([subtitle]) },
     config: {
       modalities: ['text', 'audio'],
       voice: 'longanqian_v3.1',
