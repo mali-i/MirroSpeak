@@ -31,7 +31,12 @@ test('Qwen SDK submits complete local video with text output and retains usage',
     assert.equal(content[0].video_url.url, 'data:video/mp4;base64,' + Buffer.from('video-and-audio').toString('base64'));
     const prompt = content[1].text;
     assert.doesNotMatch(prompt, /笔记|notes|materials|summary|schemaVersion/);
-    assert.match(prompt, /将用户在视频日志中的口述整理成一篇连贯、易读的正文，写入 originalSubtitle 字段/);
+    assert.match(body.messages[0].content, /唯一字段为字符串 originalSubtitle/);
+    assert.match(prompt, /删除说话时的卡顿、结巴、机械重复/);
+    assert.match(prompt, /主动修正病句/);
+    assert.match(prompt, /保留用户的自问自答、感叹、幽默/);
+    assert.match(prompt, /不替用户完成尚未完成的思考/);
+    assert.ok(prompt.includes('\\n\\n'));
     assert.match(prompt, /以视频音轨中的用户口述为依据/);
     assert.match(prompt, /如果视频中没有用户口述，返回空字符串/);
     assert.doesNotMatch(prompt, /字幕/);
