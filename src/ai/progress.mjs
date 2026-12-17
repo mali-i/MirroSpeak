@@ -1,7 +1,7 @@
 import { getModelProfile } from './models.mjs';
 
-export function createAnalysisPlan(model) {
-  getModelProfile(model);
+export function createAnalysisPlan(model, provider) {
+  getModelProfile(model, provider);
   return {
     model,
     method: '本机提取音频',

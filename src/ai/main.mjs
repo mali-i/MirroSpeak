@@ -3,14 +3,14 @@ import { isSecureStorageAvailable } from './storage-security.mjs';
 import { app, ipcMain, dialog, safeStorage, shell } from 'electron';
 import Store from 'electron-store';
 import { validateAnnotation, externalUrl } from './annotations.mjs';
-import { getModelProfile } from './models.mjs';
+import { getModelProfile, getProvider } from './models.mjs';
 import { createAnalysisPlan } from './progress.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { fingerprint, identify } from './core.mjs';
 import { parseSubtitleResponse } from './subtitle-response.mjs';
-import { analyze, askAboutRecording, checkConnection, setRequestTransport } from './qwen.mjs';
+import { analyze, askAboutRecording, checkConnection, listAudioModels, setRequestTransport } from './qwen.mjs';
 import { videoChats } from './recording-chat.mjs';
 import { openVideoRealtime, realtimeUrl, trackVoiceTurns, videoSessionConfig } from './video-realtime.mjs';
 import { DEFAULT_BASE_URL, DEFAULT_MODEL, normalizeBaseUrl } from './endpoint.mjs';
@@ -19,6 +19,11 @@ import { DEFAULT_BASE_URL, DEFAULT_MODEL, normalizeBaseUrl } from './endpoint.mj
 const database = new Store({ name: 'video-notes' });
 // Legacy Omni configurations use the same workspace credentials.
 const hasBailianConfig = () => ['bailian', 'qwen-omni'].includes(database.get('provider'));
+function configuredProvider() {
+  if (!database.get('encryptedKey')) return '';
+  if (hasBailianConfig()) return 'bailian';
+  return database.get('provider') === 'compatible' ? 'compatible' : '';
+}
 function chatModel() {
   const id = database.get('chatModel', database.get('model'));
   return ['qwen3.5-omni-plus', 'qwen3.5-omni-flash'].includes(id) ? id : 'qwen3.8-omni-flash';
@@ -52,23 +57,23 @@ export function linkedAccess(targetPath) {
 }
 const key = () => {
   const value = database.get('encryptedKey');
-  if (!hasBailianConfig() || !value || !isSecureStorageAvailable(safeStorage)) throw new Error('请先在设置中保存 API Key。');
+  if (!configuredProvider() || !value || !isSecureStorageAvailable(safeStorage)) throw new Error('请先在设置中保存 API Key。');
   try {
     return safeStorage.decryptString(Buffer.from(value, 'base64'));
   } catch {
-    throw new Error('无法解密已保存的百炼 API Key。请在设置中重新输入 Key 并保存配置。');
+    throw new Error('无法解密已保存的 API Key。请在设置中重新输入 Key 并保存配置。');
   }
 };
-const configuredBaseUrl = () => hasBailianConfig() ? database.get('baseUrl', DEFAULT_BASE_URL) : DEFAULT_BASE_URL;
+const configuredBaseUrl = () => configuredProvider() ? database.get('baseUrl', DEFAULT_BASE_URL) : DEFAULT_BASE_URL;
 // Settings are read passively. Probing safeStorage can trigger a Keychain prompt.
 const publicSettings = () => {
-  const configured = hasBailianConfig();
+  const provider = configuredProvider();
   return {
     nativeAudio: process.platform === 'darwin',
-    provider: 'bailian',
+    provider,
     baseUrl: configuredBaseUrl(),
-    model: DEFAULT_MODEL,
-    hasKey: configured && !!database.get('encryptedKey'),
+    model: provider === 'bailian' ? DEFAULT_MODEL : provider ? database.get('model') : '',
+    hasKey: !!provider,
   };
 };
 export function movedVideo(sourcePath, targetPath) {
@@ -112,6 +117,7 @@ export function registerAI({ withDirectoryAccess, getDirectoryAccessForPath, fet
   async function runChat(taskId, event, getContext, saveTurn) {
     if (chatTasks.has(taskId)) throw new Error('此会话正在生成回复。');
     const data = getContext();
+    if (!hasBailianConfig()) throw new Error('当前连接未启用问答。');
     const apiKey = key();
     const controller = new AbortController();
     const destroyed = () => controller.abort();
@@ -145,6 +151,7 @@ export function registerAI({ withDirectoryAccess, getDirectoryAccessForPath, fet
     if (chatTasks.has(`video:${videoId}`) || [...voiceSessions].some(([owner, task]) => owner !== sender && task.videoId === videoId)) {
       throw new Error('这段视频已有进行中的问答，请结束后重试。');
     }
+    if (!hasBailianConfig()) throw new Error('当前连接未启用问答。');
     const apiKey = key();
     const url = realtimeUrl(configuredBaseUrl());
     const { config, sources } = videoSessionConfig(records().find(item => item.id === videoId), {
@@ -200,15 +207,24 @@ export function registerAI({ withDirectoryAccess, getDirectoryAccessForPath, fet
     if (task && senderFrame === sender.mainFrame && task.sessionId === data?.sessionId) task.connection.append(data.pcm);
   });
   handle('settings', () => publicSettings());
-  function validateSettings({ apiKey = '', model, baseUrl }) {
-    getModelProfile(model);
+  function validateConnection({ apiKey = '', provider = 'bailian', baseUrl }) {
+    getProvider(provider);
     baseUrl = normalizeBaseUrl(baseUrl);
     if (typeof apiKey !== 'string') throw new Error('API Key 格式无效。');
     apiKey = apiKey.trim();
     if (apiKey.length > 500 || /[^!-~]/.test(apiKey)) throw new Error('API Key 格式无效，请检查空格或换行。');
-    if (!apiKey && baseUrl !== configuredBaseUrl()) throw new Error('请填写此地址对应的 API Key。');
+    if (!apiKey && (provider !== configuredProvider() || baseUrl !== configuredBaseUrl())) throw new Error('请填写此地址对应的 API Key。');
     if (!apiKey && !publicSettings().hasKey) throw new Error('请填写 API Key。');
-    return { apiKey, model, baseUrl };
+    return { apiKey, provider, baseUrl };
+  }
+  handle('list-models', async draft => {
+    const { apiKey, provider, baseUrl } = validateConnection(draft);
+    return listAudioModels(apiKey || key(), baseUrl, provider);
+  });
+  function validateSettings(draft) {
+    const connection = validateConnection(draft);
+    getModelProfile(draft.model, connection.provider);
+    return { ...connection, model: draft.model };
   }
   handle('open-key-console', () => shell.openExternal('https://bailian.console.aliyun.com/cn-beijing/model/settings/api-key'));
   handle('open-bailian-terms', document => {
@@ -222,17 +238,17 @@ export function registerAI({ withDirectoryAccess, getDirectoryAccessForPath, fet
   }
   handle('configure', async draft => {
     ensureIdle();
-    const { apiKey, model, baseUrl } = validateSettings(draft);
+    const { apiKey, provider, model, baseUrl } = validateSettings(draft);
     if (!isSecureStorageAvailable(safeStorage)) throw new Error('系统安全存储不可用，无法保存 Key。');
     verifying = true;
     try {
-      await checkConnection(apiKey || key(), baseUrl, model);
+      await checkConnection(apiKey || key(), baseUrl, model, provider, draft.audioConfirmed === true);
     } finally {
       verifying = false;
     }
     ensureIdle();
     const encryptedKey = apiKey ? safeStorage.encryptString(apiKey).toString('base64') : database.get('encryptedKey');
-    database.set({ provider: 'bailian', baseUrl, model, chatModel: chatModel(), encryptedKey });
+    database.set({ provider, baseUrl, model, encryptedKey });
     database.delete('inputMode');
     return publicSettings();
   });
@@ -242,8 +258,8 @@ export function registerAI({ withDirectoryAccess, getDirectoryAccessForPath, fet
     return publicSettings();
   });
   handle('test', async draft => {
-    const { apiKey, model, baseUrl } = validateSettings(draft ?? publicSettings());
-    const message = await checkConnection(apiKey || key(), baseUrl, model);
+    const { apiKey, provider, model, baseUrl } = validateSettings(draft ?? publicSettings());
+    const message = await checkConnection(apiKey || key(), baseUrl, model, provider, true);
     return { message: `基础连接测试通过。${message}` };
   });
   handle('open', async ({ filePath, id }) => {
@@ -277,13 +293,15 @@ export function registerAI({ withDirectoryAccess, getDirectoryAccessForPath, fet
     } finally { stop(); }
   });
   handle('cancel', () => { active?.abort(); });
-  handle('analyze', async ({ filePath, duration }, event) => {
+  handle('analyze', async ({ filePath, duration, connection }, event) => {
     if (active) throw new Error('已有视频正在分析，请等待或取消。');
     if (!Number.isFinite(duration) || duration <= 0) throw new Error('视频时长无效，请等待播放器加载时长。');
+    const { provider, model, baseUrl } = publicSettings();
+    if (connection && (provider !== connection.provider || model !== connection.model || baseUrl !== connection.baseUrl)) {
+      throw new Error('连接已更改，请重新打开视频并确认服务地址。');
+    }
     const apiKey = key();
-    const baseUrl = configuredBaseUrl();
-    const model = DEFAULT_MODEL;
-    const plan = createAnalysisPlan(model);
+    const plan = createAnalysisPlan(model, provider);
     const controller = new AbortController();
     active = controller;
     const timeout = setTimeout(() => controller.abort(new DOMException('任务超时', 'TimeoutError')), 20 * 60000);
@@ -298,11 +316,11 @@ export function registerAI({ withDirectoryAccess, getDirectoryAccessForPath, fet
       progress({ stage: 'validate', message: '正在读取视频并校验内容身份…' });
       const record = await resolve(filePath, controller.signal, info => progress({ stage: 'validate', message: '正在校验视频身份…', ...info, unit: 'bytes' }));
       return await withDirectoryAccess(record.path, async () => {
-        const issue = videoInputIssue({ model, duration, nativeAudio: process.platform === 'darwin' });
+        const issue = videoInputIssue({ model, provider, duration, nativeAudio: process.platform === 'darwin' });
         if (issue) throw new Error(issue);
         const extractor = path.join(app.isPackaged ? path.dirname(process.execPath)
           : path.join(app.getAppPath(), 'native', '.build'), 'MirroAudioExtractor');
-        const result = await analyze({ apiKey, baseUrl, model, extractor, filePath: record.path, duration, signal: controller.signal, progress, onInvalidResponse: (response, inputMetadata) => {
+        const result = await analyze({ apiKey, baseUrl, model, provider, extractor, filePath: record.path, duration, signal: controller.signal, progress, onInvalidResponse: (response, inputMetadata) => {
           const current = records().find(item => item.id === record.id) || record;
           if (inputMetadata.canReparse) {
             writeRecord({ ...current, pendingAnalysis: { response, sourceHash: record.hash } });

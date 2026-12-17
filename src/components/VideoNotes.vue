@@ -56,21 +56,20 @@
             <div v-if="busy" class="analysis-actions">
               <button class="cancel-analysis" :disabled="cancelRequested" @click="cancel">{{ cancelRequested ? '正在取消…' : '取消生成' }}</button>
             </div>
-            <div v-else-if="!loading && (!previewPlan || !savedAISettings?.hasKey)" class="consent">
-              <strong>连接通义千问</strong>
-              <p>{{ settingsError || '使用自己的百炼密钥开启正文整理。连接时不会上传视频，录制和回放无需配置。' }}</p>
-              <button @click="setup.open()">{{ savedAISettings?.hasKey ? '管理连接' : '开始配置' }}</button>
+            <div v-else-if="!loading && (!previewPlan || !savedAISettings?.hasKey) && !record?.missing" class="analysis-actions start-ai">
+              <p v-if="settingsError" role="alert">{{ settingsError }}</p>
+              <button class="generate-text" @click="setup.open()">{{ savedAISettings?.hasKey ? '管理 AI 连接' : '使用 AI 生成正文' }}</button>
             </div>
             <div v-if="previewPlan && savedAISettings?.hasKey" v-show="!busy">
               <template v-if="record && !record.missing">
                 <div class="input-summary">
                   <span class="model-name">{{ profile.label }}</span>
                   <span>
-                    {{ inputIssue ? '暂不可用' : '仅提交音频' }}
+                    {{ inputIssue ? '暂不可用' : profile.format === 'wav' ? 'WAV · 最长 3 分 50 秒' : '仅提交音频' }}
                     <span v-if="duration"> · {{ formattedDuration }}</span>
                   </span>
                   <SettingsHelp label="音频提取与计费说明">
-                    在本机提取音频，原视频保持不变。音频最长 3 小时，且 Base64 编码后须小于 10 MB，按百炼用量计费，正文保存在本机。
+                    在本机提取音频，原视频保持不变。{{ profile.format === 'wav' ? 'WAV 音频最长 3 分 50 秒' : 'AAC 音频最长 3 小时' }}，Base64 编码后须小于 10 MB。费用以服务商为准，正文保存在本机。
                   </SettingsHelp>
                 </div>
                 <p v-if="inputIssue" class="input-issue" role="status">{{ inputIssue }}</p>
@@ -90,7 +89,8 @@
                     {{ endpoint }}
                   </details>
                   <p>仅发送本机提取的音频和整理提示词，不上传视频画面。</p>
-                  <BailianPrivacy />
+                  <BailianPrivacy v-if="savedAISettings.provider === 'bailian'" />
+                  <p v-else>数据处理和计费规则以所选服务商的条款为准。</p>
                   <p>若视频包含个人隐私、商业机密或其他敏感信息，请谨慎决定是否整理正文。</p>
                 </aside>
                 <label class="analysis-consent"><input v-model="consent" type="checkbox" :disabled="busy || recovering || subtitleDraft !== null || !!inputIssue || record?.missing" /><span>我已知悉并同意将音频和提示词交由上述服务整理正文，可能产生费用。</span></label>
@@ -125,7 +125,7 @@
         </div>
       </div>
     </section>
-    <AISetupDialog ref="setup" @saved="settingsError = ''; status = '已连接通义千问。'" />
+    <AISetupDialog ref="setup" @saved="settingsError = ''; status = 'AI 连接已保存。'" />
   </div>
 </template>
 <script setup>
@@ -157,23 +157,23 @@ const activePanel = ref('text');
 const subtitleDraft = ref(null), subtitleInput = ref(null), subtitleEditButton = ref(null), savingSubtitle = ref(false);
 const subtitleError = ref(''), subtitleStatus = ref('');
 const record = ref(null), player = ref(null), duration = ref(0), busy = ref(false), loading = ref(true), consent = ref(false), status = ref(''), error = ref('');
-const endpoint = computed(() => savedAISettings.value?.baseUrl ? audioEndpoint(savedAISettings.value.baseUrl) : '未配置百炼 API 地址');
+const endpoint = computed(() => savedAISettings.value?.baseUrl ? audioEndpoint(savedAISettings.value.baseUrl) : '未配置服务地址');
 const customEndpoint = computed(() => {
   try {
     const url = new URL(endpoint.value);
-    return url.protocol !== 'https:' || !/(^|\.)(maas|dashscope(?:-intl|-us)?)\.aliyuncs\.com$/.test(url.hostname);
+    return savedAISettings.value?.provider === 'compatible' || url.protocol !== 'https:' || !/(^|\.)(maas|dashscope(?:-intl|-us)?)\.aliyuncs\.com$/.test(url.hostname);
   } catch { return true; }
 });
 const settingsError = ref('');
 const previewPlan = computed(() => {
-  try { return savedAISettings.value ? createAnalysisPlan(savedAISettings.value.model) : null; }
+  try { return savedAISettings.value ? createAnalysisPlan(savedAISettings.value.model, savedAISettings.value.provider) : null; }
   catch { return null; }
 });
-const profile = computed(() => previewPlan.value && getModelProfile(previewPlan.value.model));
+const profile = computed(() => previewPlan.value && getModelProfile(previewPlan.value.model, savedAISettings.value.provider));
 const inputIssue = computed(() => profile.value && !record.value?.missing && videoInputIssue({
-  model: profile.value.id, duration: duration.value, nativeAudio: savedAISettings.value.nativeAudio,
+  model: profile.value.id, provider: savedAISettings.value.provider, duration: duration.value, nativeAudio: savedAISettings.value.nativeAudio,
 }));
-watch([endpoint, activePanel, () => record.value?.path], () => { consent.value = false; });
+watch([savedAISettings, endpoint, activePanel, () => record.value?.path], () => { consent.value = false; });
 let mounted = true;
 const originalSubtitle = computed(() => record.value?.originalSubtitle || '');
 const hasMaterial = computed(() => !!originalSubtitle.value);
@@ -247,14 +247,14 @@ async function analyze() {
     if (inputIssue.value) throw new Error(inputIssue.value);
     if (!consent.value) throw new Error('分析内容或服务地址已更新，请确认后重新勾选。');
     task.value = applyProgress(task.value, { plan: previewPlan.value });
-    const value = await call('analyze', { filePath: record.value.path, duration: duration.value }); if (mounted) { assign(value); if (activePanel.value === 'analysis') openPanel('text'); if (task.value?.status !== 'complete') task.value = applyProgress(task.value, { stage: 'complete', status: 'complete', message: '视频正文已保存。', finishedAt: Date.now() }); emit('updated'); } }
+    const value = await call('analyze', { filePath: record.value.path, duration: duration.value, connection: savedAISettings.value }); if (mounted) { assign(value); if (activePanel.value === 'analysis') openPanel('text'); if (task.value?.status !== 'complete') task.value = applyProgress(task.value, { stage: 'complete', status: 'complete', message: '视频正文已保存。', finishedAt: Date.now() }); emit('updated'); } }
   catch (e) { if (mounted) { recoverable.value = !!e.recoverable; if (task.value?.status !== 'cancelled') error.value = e.message; if (task.value?.status === 'running') task.value = applyProgress(task.value, { status: 'failed', message: '处理未完成，请查看下方错误。', finishedAt: Date.now() }); status.value = ''; } }
   finally { busy.value = false; consent.value = false; }
 }
 async function cancel() { cancelRequested.value = true; try { await call('cancel'); if (busy.value && task.value?.status === 'running') task.value = applyProgress(task.value, { message: '正在停止生成，请稍候…' }); } catch (e) { error.value = e.message; cancelRequested.value = false; } }
 async function recover() { recovering.value = true; try { assign(await call('recover', { id: record.value.id })); error.value = ''; task.value = null; if (activePanel.value === 'analysis') openPanel('text'); status.value = '已从本地响应恢复正文，未调用模型。'; emit('updated'); } catch (e) { error.value = e.message; } finally { recovering.value = false; } }
 const unsubscribe = window.electronAPI.onAIProgress(update => { if (!busy.value) return; if (typeof update === 'string') task.value = applyProgress(task.value, { message: update }); else task.value = applyProgress(task.value, update); });
-onMounted(async () => { try { try { await refreshAISettings(window.electronAPI); settingsError.value = previewPlan.value ? '' : '请在设置中选择支持的模型并保存配置。'; } catch (e) { settingsError.value = e.message; } assign(await call('open', props.video.id ? { id: props.video.id } : { filePath: props.video.path }));
+onMounted(async () => { try { try { await refreshAISettings(window.electronAPI); settingsError.value = !savedAISettings.value.hasKey || previewPlan.value ? '' : '请在设置中选择支持的模型并保存配置。'; } catch (e) { settingsError.value = e.message; } assign(await call('open', props.video.id ? { id: props.video.id } : { filePath: props.video.path }));
     if (originalSubtitle.value) openPanel('text');
     else if (!record.value.missing || recoverable.value) openPanel('analysis');
 } catch (e) { error.value = e.message; } finally { loading.value = false; } });
@@ -301,6 +301,7 @@ button, select { padding: 8px 12px; border: 1px solid var(--field-border); borde
 .ai-compose { padding-block: 20px; color: var(--muted); font-size: 13px; line-height: 1.6; overflow-wrap: anywhere; }
 .analysis-intro h2 { display: flex; align-items: center; gap: 9px; color: var(--ink); font-size: 20px; line-height: 1.4; margin: 0 28px 5px 0; font-weight: 600; }
 .analysis-intro svg { color: var(--accent); }
+.analysis-actions.start-ai { margin-top: 20px; justify-content: flex-start; flex-wrap: wrap; }
 .analysis-intro p { margin: 0; }
 .input-summary { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 8px; font-size: 12px; margin-top: 14px; }
 .model-name { color: var(--body-text); font-weight: 500; padding-right: 10px; border-right: 1px solid var(--field-border); line-height: 1.2; }

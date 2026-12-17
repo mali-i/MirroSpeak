@@ -40,7 +40,7 @@ export function parseSubtitleText(text) {
 export function parseSubtitleResponse(response) {
   if (response?.error) throw invalid('服务商返回错误对象，未生成正文。', false);
   const choice = response?.choices?.[0];
-  if (!choice) throw invalid('服务商响应缺少文本候选结果，请检查 Qwen-Omni 接口配置。', false);
+  if (!choice) throw invalid('服务商响应缺少文本候选结果，请检查 模型接口配置。', false);
   if (choice.finish_reason === 'length') throw invalid('模型达到输出上限，正文被截断，未保存不完整正文。', false);
   const text = choice.message?.content;
   if (typeof text !== 'string' || !text.trim()) throw invalid('服务商未返回正文，当前响应无法重新解析为正文。', false);

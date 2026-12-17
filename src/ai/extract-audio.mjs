@@ -31,18 +31,18 @@ function transcode(binary, source, output, duration, signal, progress) {
   });
 }
 
-export async function extractAudio(binary, source, duration, signal, progress) {
+export async function extractAudio(binary, source, duration, signal, progress, format = 'aac') {
   const directory = await mkdtemp(path.join(tmpdir(), 'mirro-audio-'));
   try {
-    const output = path.join(directory, 'audio.aac');
+    const output = path.join(directory, `audio.${format}`);
     await transcode(binary, source, output, duration, signal, progress);
     const { size } = await stat(output);
     if (4 * Math.ceil(size / 3) >= 10_000_000) {
-      throw new Error('音频编码后达到 Omni 的 10 MB 提交上限，请先将视频分段，未发送。');
+      throw new Error('音频编码后达到 10 MB 提交上限，请先将视频分段，未发送。');
     }
     const data = await readFile(output, { signal, encoding: 'base64' });
     if (!data) throw new Error('音轨为空，未发送。');
-    return 'data:audio/aac;base64,' + data;
+    return format === 'wav' ? data : 'data:audio/aac;base64,' + data;
   } finally {
     await rm(directory, { recursive: true, force: true }).catch(() => progress({ warning: '临时音频清理失败。' }));
   }

@@ -56,6 +56,8 @@ test('IPC lifecycle: private key, video text, edits, relocation, and provider co
     globalThis.__aiTest.values.baseUrl = 'https://old-provider.example';
     assert.equal((await invoke('settings')).data.hasKey, false);
     assert.equal((await invoke('settings')).data.baseUrl, '');
+    assert.equal((await invoke('settings')).data.provider, '');
+    assert.equal((await invoke('settings')).data.model, '');
     assert.deepEqual(globalThis.__aiTest.storageCalls, []);
     assert.equal((await invoke('test')).success, false);
     assert.equal((await invoke('open-key-console', { url: 'https://example.com' })).success, true);
@@ -298,6 +300,44 @@ test('IPC lifecycle: private key, video text, edits, relocation, and provider co
     };
     assert.equal((await invoke('video-chat', { ...videoTarget, question: '再说短一些' })).success, true);
     assert.equal(followUpMessages.at(-2).content, savedVoice.answer);
+
+    const oldConnection = (await invoke('settings')).data;
+    const compatible = { provider: 'compatible', baseUrl: 'https://proxy.example/v1', model: 'custom-audio' };
+    let payload;
+    globalThis.fetch = async (url, options) => {
+      if (options.method !== 'POST') return Response.json({ data: [
+        { id: 'text-only', input_modalities: ['text'] },
+        { id: 'custom-audio' },
+        { id: 'audio-model', input_modalities: ['audio', 'text'], output_modalities: ['text'] },
+      ] });
+      assert.equal(url, compatible.baseUrl + '/chat/completions');
+      payload = JSON.parse(options.body);
+      return sse({ choices: [{ index: 0, finish_reason: 'stop', delta: { content: JSON.stringify({ originalSubtitle: '兼容服务正文' }) } }] });
+    };
+    assert.equal((await invoke('list-models', { ...compatible, baseUrl: oldConnection.baseUrl })).success, false);
+    const withKey = { ...compatible, apiKey: 'compatible-key' };
+    assert.deepEqual((await invoke('list-models', withKey)).data, [
+      { id: 'audio-model', recognized: true }, { id: 'custom-audio', recognized: false },
+    ]);
+    assert.equal((await invoke('configure', withKey)).success, false);
+    assert.equal((await invoke('configure', { ...withKey, model: 'text-only', audioConfirmed: true })).success, false);
+    assert.deepEqual((await invoke('settings')).data, oldConnection);
+    const saved = await invoke('configure', { ...withKey, audioConfirmed: true });
+    assert.equal(saved.data.provider, 'compatible');
+    assert.equal(saved.data.model, compatible.model);
+    assert.equal((await invoke('test')).success, true);
+    const job = { filePath: relocated, duration: 10 };
+    assert.equal((await invoke('analyze', { ...job, connection: oldConnection })).success, false);
+    assert.equal((await invoke('analyze', { ...job, duration: 231 })).success, false);
+    assert.equal(payload, undefined);
+    const result = await invoke('analyze', { ...job, connection: saved.data });
+    assert.equal(result.success, true, result.error);
+    assert.equal(result.data.originalSubtitle, '兼容服务正文');
+    assert.equal(payload.model, compatible.model);
+    assert.deepEqual(payload.messages[1].content[0].input_audio, { format: 'wav', data: Buffer.from('audio').toString('base64') });
+    assert.equal('reasoning_effort' in payload, false);
+    assert.equal((await invoke('forget-key')).data.provider, '');
+    assert.equal((await invoke('settings')).data.hasKey, false);
   } finally { globalThis.fetch = oldFetch; globalThis.WebSocket = nativeWebSocket; delete globalThis.__aiTest; await fs.rm(dir, { recursive: true, force: true }); }
 });
 

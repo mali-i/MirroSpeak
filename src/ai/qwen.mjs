@@ -1,3 +1,4 @@
+import { audioCatalog, getModelProfile } from './models.mjs';
 import { analysisPrompt } from './analysis-prompt.mjs';
 import OpenAI from 'openai';
 import { parseSubtitleResponse } from './subtitle-response.mjs';
@@ -5,7 +6,7 @@ import { networkError } from './network.mjs';
 import { collectGeneration } from './qwen-stream.mjs';
 import { extractAudio } from './extract-audio.mjs';
 import { videoInputIssue } from './video-input.mjs';
-import { DEFAULT_BASE_URL, DEFAULT_MODEL, normalizeBaseUrl } from './endpoint.mjs';
+import { DEFAULT_MODEL, normalizeBaseUrl } from './endpoint.mjs';
 let fetchTransport = (...args) => globalThis.fetch(...args);
 export function setRequestTransport(fetchImpl) { fetchTransport = fetchImpl; }
 export async function request(apiKey, endpoint, options = {}) {
@@ -31,14 +32,14 @@ export async function request(apiKey, endpoint, options = {}) {
   if (!response.ok) {
     await response.body?.cancel().catch(() => {});
     const messages = { 400: '请求不被支持，请检查音频格式和模型。', 401: 'API Key 无效。', 402: '服务商账户余额不足，请检查账户余额。', 413: '视频请求超过服务商的体积上限。', 403: 'API Key 无权限或所在地区不可用。', 404: '模型或远端文件不存在，请检查模型名称。', 429: '额度不足或请求过于频繁，请稍后手动重试。' };
-    const error = new Error(`${stage}失败（HTTP ${response.status}）：${messages[response.status] || '千问请求失败，请稍后重试。'}`);
+    const error = new Error(`${stage}失败（HTTP ${response.status}）：${messages[response.status] || '服务请求失败，请稍后重试。'}`);
     error.status = response.status;
     throw error;
   }
   return response;
 }
 
-export function createQwenClient(apiKey, baseUrl, { signal, progress = () => {} } = {}) {
+export function createChatClient(apiKey, baseUrl, { signal, progress = () => {} } = {}) {
   baseUrl = normalizeBaseUrl(baseUrl);
   return new OpenAI({ apiKey, baseURL: baseUrl, maxRetries: 0, timeout: 20 * 60000,
     fetch: async (input, init = {}) => {
@@ -68,24 +69,24 @@ function sdkError(error, signal) {
   return error;
 }
 
-export async function analyze({ apiKey, baseUrl, model = DEFAULT_MODEL, filePath, extractor, duration, signal, progress = () => {}, onInvalidResponse }) {
-  const issue = videoInputIssue({ model, duration });
+export async function analyze({ apiKey, baseUrl, model = DEFAULT_MODEL, provider = 'bailian', filePath, extractor, duration, signal, progress = () => {}, onInvalidResponse }) {
+  const issue = videoInputIssue({ model, provider, duration });
   if (issue) throw new Error(issue);
-  const ai = createQwenClient(apiKey, baseUrl, { signal, progress });
+  const ai = createChatClient(apiKey, baseUrl, { signal, progress });
   progress({ stage: 'prepare', message: '正在本机提取音频…' });
-  const data = await extractAudio(extractor, filePath, duration, signal, progress);
+  const { format, requestOptions } = getModelProfile(model, provider);
+  const data = await extractAudio(extractor, filePath, duration, signal, progress, format);
   signal?.throwIfAborted();
   progress({ stage: 'upload', message: '正在提交音频和整理提示词…' });
   const { system, prompt } = analysisPrompt(duration);
   let response;
   try {
     const stream = await ai.chat.completions.create({
-      model, modalities: ['text'], stream: true, stream_options: { include_usage: true },
-      reasoning_effort: 'none', response_format: { type: 'json_object' },
+      model, stream: true, ...requestOptions,
       messages: [
         { role: 'system', content: system },
         { role: 'user', content: [
-          { type: 'input_audio', input_audio: { data, format: 'aac' } },
+          { type: 'input_audio', input_audio: { data, format } },
           { type: 'text', text: prompt },
         ] },
       ],
@@ -103,7 +104,7 @@ export async function analyze({ apiKey, baseUrl, model = DEFAULT_MODEL, filePath
 
 export async function askAboutRecording({ apiKey, baseUrl, model, context, history, question, signal }) {
 
-  const ai = createQwenClient(apiKey, baseUrl, { signal });
+  const ai = createChatClient(apiKey, baseUrl, { signal });
   const recent = [];
   let remaining = 32000;
   for (const turn of history.slice().reverse()) {
@@ -134,11 +135,18 @@ export async function askAboutRecording({ apiKey, baseUrl, model, context, histo
   }
 }
 
-export async function checkConnection(apiKey, baseUrl, model) {
+export async function listAudioModels(apiKey, baseUrl, provider) {
   let catalog;
-  try { catalog = await createQwenClient(apiKey, baseUrl).models.list({ timeout: 15000 }); }
+  try { catalog = await createChatClient(apiKey, baseUrl).models.list({ timeout: 15000 }); }
   catch (error) { throw sdkError(error); }
-  if (!Array.isArray(catalog.data) || !catalog.data.length) throw new Error('模型目录格式无效，请检查百炼服务地址。');
-  if (!catalog.data.some(item => item.id === model)) throw new Error('Key 可连接，但模型目录中没有所选模型，请核对模型开通状态及地域。');
+  if (!Array.isArray(catalog.data) || !catalog.data.length) throw new Error('模型目录格式无效，请检查服务地址。');
+  return audioCatalog(catalog.data, provider);
+}
+
+export async function checkConnection(apiKey, baseUrl, model, provider = 'bailian', confirmed = false) {
+  const catalog = await listAudioModels(apiKey, baseUrl, provider);
+  const selected = catalog.find(item => item.id === model);
+  if (selected && !selected.recognized && !confirmed) throw new Error('请确认该模型支持 WAV 音频输入和文本输出。');
+  if (!selected) throw new Error('Key 可连接，但模型目录中没有所选模型，请核对模型开通状态及地域。');
   return '认证和模型目录查询成功，尚未验证生成额度、音频理解权限。';
 }

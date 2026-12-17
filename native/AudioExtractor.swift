@@ -11,19 +11,25 @@ guard let audio = source.tracks(withMediaType: .audio).first else { exit(3) }
 let range = audio.timeRange
 guard range.duration.seconds.isFinite, range.duration.seconds > 0 else { exit(4) }
 
-// Decode just the selected track and encode mono AAC for Omni's inline audio input.
+// Decode only the selected audio track, never video frames.
 func encode() throws -> Double {
     let reader = try AVAssetReader(asset: source)
-    let rate = 24000.0
+    let wav = output.pathExtension == "wav"
+    let rate = wav ? 16000.0 : 24000.0
     let pcm = AVAudioFormat(standardFormatWithSampleRate: rate, channels: 1)!
     let stream = AVAssetReaderTrackOutput(track: audio, outputSettings: pcm.settings)
     guard reader.canAdd(stream) else { exit(4) }
     reader.add(stream)
     guard reader.startReading() else { exit(4) }
-    let file = try AVAudioFile(forWriting: output, settings: [
+    let settings: [String: Any] = wav ? [
+        AVFormatIDKey: kAudioFormatLinearPCM, AVSampleRateKey: rate,
+        AVNumberOfChannelsKey: 1, AVLinearPCMBitDepthKey: 16,
+        AVLinearPCMIsFloatKey: false, AVLinearPCMIsBigEndianKey: false
+    ] : [
         AVFormatIDKey: kAudioFormatMPEG4AAC, AVSampleRateKey: rate,
         AVNumberOfChannelsKey: 1, AVEncoderBitRateKey: 48000
-    ])
+    ]
+    let file = try AVAudioFile(forWriting: output, settings: settings)
     var frames = 0
     var last = -1
     while let sample = stream.copyNextSampleBuffer() {

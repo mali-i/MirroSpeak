@@ -2,7 +2,7 @@
 export const DEFAULT_BASE_URL = '';
 export const DEFAULT_MODEL = 'qwen3.8-omni-flash';
 export function normalizeBaseUrl(value = DEFAULT_BASE_URL) {
-  if (typeof value !== 'string' || !value.trim()) throw new Error('请填写阿里云百炼工作空间的 API Base URL。');
+  if (typeof value !== 'string' || !value.trim()) throw new Error('请填写服务商提供的 API Base URL。');
   let url;
   try { url = new URL(value.trim()); } catch { throw new Error('API Base URL 格式无效。'); }
   const local = ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname);
