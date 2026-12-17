@@ -276,7 +276,12 @@ body {
   background-color: var(--canvas);
 }
 
+.main-wrapper:has(> .settings-view) {
+  background: var(--surface);
+}
+
 .content-area.settings-view {
+  background: inherit;
   scrollbar-width: none;
 }
 
