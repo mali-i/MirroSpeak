@@ -2,7 +2,7 @@
   <dialog ref="dialog" aria-labelledby="setup-title" @cancel="busy && $event.preventDefault()" @close="apiKey = ''">
     <form @submit.prevent="save">
       <h2 id="setup-title">{{ settings?.hasKey ? '管理通义千问连接' : '连接通义千问' }}</h2>
-      <p>视频分析、问答和朗读由阿里云百炼按用量计费。密钥仅加密保存在本机。</p>
+      <p>视频分析、问答和朗读由阿里云百炼按用量计费。</p>
       <p>录制视频默认保存在本机。每次分析前，你都需要确认是否将视频交由阿里云百炼分析。</p>
       <BailianPrivacy />
       <template v-if="settings">
@@ -28,6 +28,11 @@
           </select>
         </details>
         <p>验证只检查密钥和模型目录，不发送视频，也不验证剩余额度。</p>
+        <aside>
+          <strong>密钥安全说明</strong>
+          <p>你的 API Key 会加密保存在本机。</p>
+          <p v-if="isMac">如果 macOS 提示 MirroSpeak 需要访问钥匙串，请仅在系统弹窗中输入 Mac 登录密码。MirroSpeak 不会读取或保存你的登录密码。</p>
+        </aside>
       </template>
       <p v-if="error" role="alert">{{ error }}</p>
       <footer>
@@ -50,6 +55,7 @@ import { normalizeBaseUrl } from '../ai/endpoint.mjs';
 import { publishAISettings, refreshAISettings } from '../ai/settings-state.mjs';
 
 const emit = defineEmits(['saved']);
+const isMac = window.electronAPI?.isMac;
 const dialog = ref(null), settings = ref(null), error = ref(''), busy = ref(false);
 const apiKey = ref(''), model = ref(''), baseUrl = ref('');
 const selected = computed(() => MODEL_OPTIONS.find(item => item.id === model.value));
@@ -104,6 +110,8 @@ h3 { display: flex; align-items: center; gap: 8px; font-size: 14px; }
 span { display: grid; place-items: center; width: 21px; height: 21px; border-radius: 50%; color: white; background: var(--accent); font-size: 12px; }
 p { font-size: 12px; color: var(--muted); line-height: 1.65; margin: 6px 0 0; overflow-wrap: anywhere; }
 section { padding: 14px; margin: 18px 0; border-radius: 10px; background: var(--accent-soft); }
+aside { margin-top: 14px; padding: 12px 14px; border-radius: 10px; background: var(--subtle); }
+aside p { margin-top: 3px; color: var(--body-text); }
 label { display: block; margin: 12px 0 5px; font-weight: 500; }
 input, select { box-sizing: border-box; width: 100%; padding: 0 10px; height: 36px; border: 1px solid var(--field-border); border-radius: 7px; background: var(--surface); color: inherit; font: inherit; }
 details { margin: 16px 0 10px; }
