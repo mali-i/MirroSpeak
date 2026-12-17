@@ -18,7 +18,7 @@
     </div>
     <button v-if="!settings && !busy" @click="load">重新加载</button>
     <p v-if="message" role="status" :class="{ error: failed }">{{ message }}</p>
-    <p>使用 AI 时会按功能发送视频或链接、文本或麦克风音频。正文保存在本机。</p>
+    <p>使用 AI 时会按功能发送音频和文本，不上传视频画面。正文保存在本机。</p>
     <AISetupDialog ref="setup" @saved="showSuccess" />
   </section>
 </template>

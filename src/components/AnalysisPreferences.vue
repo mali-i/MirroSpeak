@@ -8,7 +8,7 @@
         <strong id="preview-title">正文整理提示词</strong>
         <button type="button" @click="viewer.close()">关闭</button>
       </header>
-      <p>以下是将发送给模型的完整文字指令，不含视频或链接。</p>
+      <p>以下是将发送给模型的完整文字指令，不含音频。</p>
       <template v-if="preview">
         <pre tabindex="0">{{ preview }}</pre>
         <div class="row">
@@ -23,7 +23,7 @@
 
 <script setup>
 import { computed, ref, watch } from 'vue';
-import { analysisPrompt } from '../ai/analysis-prompt.mjs';
+import { audioInstructions } from '../ai/analysis-prompt.mjs';
 
 const props = defineProps({ duration: Number });
 const copyStatus = ref('');
@@ -34,8 +34,7 @@ function showPreview() {
 }
 const preview = computed(() => {
   if (!props.duration) return '';
-  const { system, prompt } = analysisPrompt(props.duration);
-  return `【系统指令】\n${system}\n\n【整理指令】\n${prompt}`;
+  return audioInstructions(props.duration);
 });
 watch(preview, () => { copyStatus.value = ''; });
 async function copy() {

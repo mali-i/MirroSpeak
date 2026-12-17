@@ -3,7 +3,7 @@
     <form @submit.prevent="save">
       <h2 id="setup-title">{{ settings?.hasKey ? '管理通义千问连接' : '连接通义千问' }}</h2>
       <p>正文整理和 AI 问答由阿里云百炼按用量计费。</p>
-      <p>录制视频默认保存在本机。每次生成正文前，你都需要确认是否将视频交由阿里云百炼整理正文。</p>
+      <p>录制视频默认保存在本机。每次生成正文前，你都需要确认是否提交音频和提示词，视频画面始终留在本机。</p>
       <BailianPrivacy />
       <template v-if="settings">
         <section>
@@ -20,14 +20,8 @@
         <input id="ai-base" v-model.trim="baseUrl" type="url" autocomplete="off" spellcheck="false" :disabled="busy"
           placeholder="https://…/compatible-mode/v1" />
         <p>请从百炼控制台复制完整的 OpenAI 兼容地址。密钥将发送至此地址。</p>
-        <details :open="!validModel">
-          <summary>高级设置 · {{ selected?.label || '请重新选择模型' }}</summary>
-          <label for="ai-model">正文生成模型</label>
-          <select id="ai-model" v-model="model" :disabled="busy">
-            <option v-for="item in MODEL_OPTIONS" :key="item.id" :value="item.id">{{ item.label }}</option>
-          </select>
-        </details>
-        <p>验证只检查密钥和模型目录，不发送视频，也不验证剩余额度。</p>
+        <p>正文模型为 {{ selected?.label }}，使用同一工作空间的百炼原生音频接口，单次最多 10 分钟。</p>
+        <p>验证只检查密钥和模型目录，不发送音频，也不验证模型权限或额度。</p>
         <aside>
           <strong>密钥安全说明</strong>
           <p>你的 API Key 会加密保存在本机。</p>

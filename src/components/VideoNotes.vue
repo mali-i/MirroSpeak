@@ -66,29 +66,17 @@
                 <div class="input-summary">
                   <span class="model-name">{{ profile.label }}</span>
                   <span>
-                    {{ limitIssue ? '超出分析限制' : videoUrl.trim() ? '通过链接读取' : linkRequired ? '需要视频链接' : compress ? '自动压缩' : '原视频直传' }}
-                    <span v-if="record.sizeBytes != null"> · {{ (record.sizeBytes / 1e6).toFixed(2) }} MB</span>
+                    {{ inputIssue ? '暂不可用' : '仅提交音频' }}
                     <span v-if="duration"> · {{ formattedDuration }}</span>
                   </span>
-                  <SettingsHelp label="视频压缩、限制与计费说明">
-                    <template v-if="compress && !limitIssue">本机只压缩副本，原片不变。要保留原画质，请使用原视频链接。</template>
-                    直传须在 Base64 编码后小于 10 MB。公网链接支持最大 2 GB 的视频。
-                    <template v-if="profile">当前模型最长支持 {{ profile.maxVideoHours }} 小时。</template>
-                    画面和声音分别计费，正文保存在本机。
+                  <SettingsHelp label="音频提取与计费说明">
+                    在本机提取音频，原视频保持不变。单次最多 10 分钟，按百炼用量计费，正文保存在本机。
                   </SettingsHelp>
                 </div>
-                <details v-if="!limitIssue" class="ai-options" :open="linkRequired">
-                  <summary>{{ linkRequired ? '请填写原视频链接' : videoUrl.trim() ? '编辑视频链接' : '使用原视频链接' }}<span class="option-state">{{ linkRequired ? '必填' : videoUrl.trim() ? '已填写' : '可选' }}</span></summary>
-                  <div class="option-content">
-                    <input id="analysis-video-url" v-model="videoUrl" type="url" aria-label="原视频链接" :required="linkRequired" :disabled="busy" placeholder="https://…" autocomplete="off" />
-                    <p>模型将读取链接中的视频，请确保与本地原片一致且链接有效。应用不会自动上传到云存储。</p>
-                    <button v-if="videoUrl && !linkRequired" class="use-local" :disabled="busy" @click="videoUrl = ''">改用本地视频</button>
-                  </div>
-                </details>
                 <p v-if="inputIssue" class="input-issue" role="status">{{ inputIssue }}</p>
               </template>
-              <AnalysisPreferences v-if="!limitIssue" :duration="duration" />
-              <div v-if="!limitIssue" class="ai-compose-footer">
+              <AnalysisPreferences v-if="!inputIssue" :duration="duration" />
+              <div v-if="!inputIssue" class="ai-compose-footer">
                 <aside class="privacy-notice" aria-labelledby="privacy-title">
                   <strong id="privacy-title">
                     <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" aria-hidden="true">
@@ -101,12 +89,11 @@
                     <summary>{{ customEndpoint ? '请确认自定义服务地址' : '服务地址' }}</summary>
                     {{ endpoint }}
                   </details>
-                  <p v-if="videoUrl.trim() || linkRequired">阿里云百炼将通过你提供的链接读取原视频。</p>
-                  <p v-else>生成正文时会将{{ compress ? '压缩后的视频副本' : '原视频' }}发送至阿里云百炼。</p>
+                  <p>仅发送本机提取的音频和整理提示词，不上传视频画面。</p>
                   <BailianPrivacy />
                   <p>若视频包含个人隐私、商业机密或其他敏感信息，请谨慎决定是否整理正文。</p>
                 </aside>
-                <label class="analysis-consent"><input v-model="consent" type="checkbox" :disabled="busy || recovering || subtitleDraft !== null || !!inputIssue || record?.missing" /><span>我已知悉并同意将视频内容交由阿里云百炼整理正文，可能产生费用。</span></label>
+                <label class="analysis-consent"><input v-model="consent" type="checkbox" :disabled="busy || recovering || subtitleDraft !== null || !!inputIssue || record?.missing" /><span>我已知悉并同意将音频和提示词交由上述服务整理正文，可能产生费用。</span></label>
                 <div class="analysis-actions">
                   <button class="generate-text" :disabled="busy || recovering || subtitleDraft !== null || loading || !!inputIssue || !record || !previewPlan || !savedAISettings?.hasKey || !consent || !duration || record?.missing" @click="analyze">{{ hasMaterial ? '确认重新生成正文' : '生成正文' }}</button>
                 </div>
@@ -156,7 +143,8 @@ function playbackUpdate(event) {
 }
 function seekAnnotation(ms) { if (player.value) { player.value.pause(); player.value.currentTime = ms / 1000; } }
 import SettingsHelp from './SettingsHelp.vue';
-import { exceedsInlineLimit, requiresLink, videoInputIssue, videoLimitIssue } from '../ai/video-input.mjs';
+import { audioEndpoint } from '../ai/endpoint.mjs';
+import { videoInputIssue } from '../ai/video-input.mjs';
 import { getModelProfile } from '../ai/models.mjs';
 import AnalysisProgress from './AnalysisProgress.vue';
 import { savedAISettings, refreshAISettings } from '../ai/settings-state.mjs';
@@ -169,7 +157,7 @@ const activePanel = ref('text');
 const subtitleDraft = ref(null), subtitleInput = ref(null), subtitleEditButton = ref(null), savingSubtitle = ref(false);
 const subtitleError = ref(''), subtitleStatus = ref('');
 const record = ref(null), player = ref(null), duration = ref(0), busy = ref(false), loading = ref(true), consent = ref(false), status = ref(''), error = ref('');
-const endpoint = computed(() => savedAISettings.value?.baseUrl || '未配置百炼 API 地址');
+const endpoint = computed(() => savedAISettings.value?.baseUrl ? audioEndpoint(savedAISettings.value.baseUrl) : '未配置百炼 API 地址');
 const customEndpoint = computed(() => {
   try {
     const url = new URL(endpoint.value);
@@ -178,22 +166,14 @@ const customEndpoint = computed(() => {
 });
 const settingsError = ref('');
 const previewPlan = computed(() => {
-  try { return savedAISettings.value ? createAnalysisPlan(savedAISettings.value.model, videoUrl.value, compress.value) : null; }
+  try { return savedAISettings.value ? createAnalysisPlan(savedAISettings.value.model) : null; }
   catch { return null; }
 });
-const videoUrl = ref('');
 const profile = computed(() => previewPlan.value && getModelProfile(previewPlan.value.model));
-const media = computed(() => ({
-  bytes: record.value?.sizeBytes, duration: duration.value, nativeCompression: savedAISettings.value?.nativeCompression,
+const inputIssue = computed(() => profile.value && !record.value?.missing && videoInputIssue({
+  model: profile.value.id, duration: duration.value, nativeAudio: savedAISettings.value.nativeAudio,
 }));
-const linkRequired = computed(() => requiresLink(media.value));
-const compress = computed(() => !videoUrl.value.trim() && exceedsInlineLimit(media.value.bytes) && !linkRequired.value);
-const input = computed(() => profile.value && !record.value?.missing
-  ? { model: profile.value.id, ...media.value, videoUrl: videoUrl.value }
-  : null);
-const limitIssue = computed(() => input.value && videoLimitIssue(input.value));
-const inputIssue = computed(() => input.value && videoInputIssue(input.value));
-watch([videoUrl, endpoint, compress, linkRequired, activePanel, () => record.value?.path], () => { consent.value = false; });
+watch([endpoint, activePanel, () => record.value?.path], () => { consent.value = false; });
 let mounted = true;
 const originalSubtitle = computed(() => record.value?.originalSubtitle || '');
 const hasMaterial = computed(() => !!originalSubtitle.value);
@@ -267,7 +247,7 @@ async function analyze() {
     if (inputIssue.value) throw new Error(inputIssue.value);
     if (!consent.value) throw new Error('分析内容或服务地址已更新，请确认后重新勾选。');
     task.value = applyProgress(task.value, { plan: previewPlan.value });
-    const value = await call('analyze', { filePath: record.value.path, duration: duration.value, videoUrl: videoUrl.value.trim() }); if (mounted) { assign(value); if (activePanel.value === 'analysis') openPanel('text'); if (task.value?.status !== 'complete') task.value = applyProgress(task.value, { stage: 'complete', status: 'complete', message: '视频正文已保存。', finishedAt: Date.now() }); emit('updated'); } }
+    const value = await call('analyze', { filePath: record.value.path, duration: duration.value }); if (mounted) { assign(value); if (activePanel.value === 'analysis') openPanel('text'); if (task.value?.status !== 'complete') task.value = applyProgress(task.value, { stage: 'complete', status: 'complete', message: '视频正文已保存。', finishedAt: Date.now() }); emit('updated'); } }
   catch (e) { if (mounted) { recoverable.value = !!e.recoverable; if (task.value?.status !== 'cancelled') error.value = e.message; if (task.value?.status === 'running') task.value = applyProgress(task.value, { status: 'failed', message: '处理未完成，请查看下方错误。', finishedAt: Date.now() }); status.value = ''; } }
   finally { busy.value = false; consent.value = false; }
 }

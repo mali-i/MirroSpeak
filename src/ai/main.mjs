@@ -1,4 +1,4 @@
-import { videoInputIssue, exceedsInlineLimit } from './video-input.mjs';
+import { videoInputIssue } from './video-input.mjs';
 import { isSecureStorageAvailable } from './storage-security.mjs';
 import { app, ipcMain, dialog, safeStorage, shell } from 'electron';
 import Store from 'electron-store';
@@ -17,6 +17,12 @@ import { DEFAULT_BASE_URL, DEFAULT_MODEL, normalizeBaseUrl } from './endpoint.mj
 
 // Separate from generic renderer-accessible configuration.
 const database = new Store({ name: 'video-notes' });
+// Legacy Omni configurations use the same workspace credentials.
+const hasBailianConfig = () => ['bailian', 'qwen-omni'].includes(database.get('provider'));
+function chatModel() {
+  const id = database.get('chatModel', database.get('model'));
+  return ['qwen3.5-omni-plus', 'qwen3.5-omni-flash'].includes(id) ? id : 'qwen3.8-omni-flash';
+}
 // Merely opening a file should not create a persistent video entry.
 const opened = new Map();
 const records = () => [...database.get('videos', []), ...opened.values()];
@@ -46,22 +52,22 @@ export function linkedAccess(targetPath) {
 }
 const key = () => {
   const value = database.get('encryptedKey');
-  if (database.get('provider') !== 'qwen-omni' || !value || !isSecureStorageAvailable(safeStorage)) throw new Error('请先在设置中保存 API Key。');
+  if (!hasBailianConfig() || !value || !isSecureStorageAvailable(safeStorage)) throw new Error('请先在设置中保存 API Key。');
   try {
     return safeStorage.decryptString(Buffer.from(value, 'base64'));
   } catch {
     throw new Error('无法解密已保存的百炼 API Key。请在设置中重新输入 Key 并保存配置。');
   }
 };
-const configuredBaseUrl = () => database.get('provider') === 'qwen-omni' ? database.get('baseUrl', DEFAULT_BASE_URL) : DEFAULT_BASE_URL;
+const configuredBaseUrl = () => hasBailianConfig() ? database.get('baseUrl', DEFAULT_BASE_URL) : DEFAULT_BASE_URL;
 // Settings are read passively. Probing safeStorage can trigger a Keychain prompt.
 const publicSettings = () => {
-  const configured = database.get('provider') === 'qwen-omni';
+  const configured = hasBailianConfig();
   return {
-    nativeCompression: process.platform === 'darwin',
-    provider: 'qwen-omni',
+    nativeAudio: process.platform === 'darwin',
+    provider: 'bailian',
     baseUrl: configuredBaseUrl(),
-    model: configured ? database.get('model', DEFAULT_MODEL) : DEFAULT_MODEL,
+    model: DEFAULT_MODEL,
     hasKey: configured && !!database.get('encryptedKey'),
   };
 };
@@ -114,7 +120,7 @@ export function registerAI({ withDirectoryAccess, getDirectoryAccessForPath, fet
     event.sender.once?.('destroyed', destroyed);
     try {
       const answer = await askAboutRecording({
-        ...data, apiKey, baseUrl: configuredBaseUrl(), model: publicSettings().model, signal: controller.signal,
+        ...data, apiKey, baseUrl: configuredBaseUrl(), model: chatModel(), signal: controller.signal,
       });
       controller.signal.throwIfAborted();
       return saveTurn(data, answer);
@@ -226,7 +232,7 @@ export function registerAI({ withDirectoryAccess, getDirectoryAccessForPath, fet
     }
     ensureIdle();
     const encryptedKey = apiKey ? safeStorage.encryptString(apiKey).toString('base64') : database.get('encryptedKey');
-    database.set({ provider: 'qwen-omni', baseUrl, model, encryptedKey });
+    database.set({ provider: 'bailian', baseUrl, model, chatModel: chatModel(), encryptedKey });
     database.delete('inputMode');
     return publicSettings();
   });
@@ -271,13 +277,13 @@ export function registerAI({ withDirectoryAccess, getDirectoryAccessForPath, fet
     } finally { stop(); }
   });
   handle('cancel', () => { active?.abort(); });
-  handle('analyze', async ({ filePath, duration, videoUrl }, event) => {
+  handle('analyze', async ({ filePath, duration }, event) => {
     if (active) throw new Error('已有视频正在分析，请等待或取消。');
     if (!Number.isFinite(duration) || duration <= 0) throw new Error('视频时长无效，请等待播放器加载时长。');
     const apiKey = key();
     const baseUrl = configuredBaseUrl();
-    const model = database.get('model', DEFAULT_MODEL);
-    const plan = createAnalysisPlan(model, videoUrl);
+    const model = DEFAULT_MODEL;
+    const plan = createAnalysisPlan(model);
     const controller = new AbortController();
     active = controller;
     const timeout = setTimeout(() => controller.abort(new DOMException('任务超时', 'TimeoutError')), 20 * 60000);
@@ -292,14 +298,11 @@ export function registerAI({ withDirectoryAccess, getDirectoryAccessForPath, fet
       progress({ stage: 'validate', message: '正在读取视频并校验内容身份…' });
       const record = await resolve(filePath, controller.signal, info => progress({ stage: 'validate', message: '正在校验视频身份…', ...info, unit: 'bytes' }));
       return await withDirectoryAccess(record.path, async () => {
-        const stats = await fs.promises.stat(record.path);
-        const issue = videoInputIssue({ model, duration, bytes: stats.size, videoUrl, nativeCompression: process.platform === 'darwin' });
+        const issue = videoInputIssue({ model, duration, nativeAudio: process.platform === 'darwin' });
         if (issue) throw new Error(issue);
-        const compress = !videoUrl?.trim() && exceedsInlineLimit(stats.size);
-        const compressor = compress ? path.join(app.isPackaged ? path.dirname(process.execPath)
-          : path.join(app.getAppPath(), 'native', '.build'), 'MirroVideoCompressor') : undefined;
-        if (compress) Object.assign(plan, createAnalysisPlan(model, videoUrl, true));
-        const result = await analyze({ apiKey, baseUrl, videoUrl, model, compressor, filePath: record.path, duration, signal: controller.signal, progress, onInvalidResponse: (response, inputMetadata) => {
+        const extractor = path.join(app.isPackaged ? path.dirname(process.execPath)
+          : path.join(app.getAppPath(), 'native', '.build'), 'MirroAudioExtractor');
+        const result = await analyze({ apiKey, baseUrl, model, extractor, filePath: record.path, duration, signal: controller.signal, progress, onInvalidResponse: (response, inputMetadata) => {
           const current = records().find(item => item.id === record.id) || record;
           if (inputMetadata.canReparse) {
             writeRecord({ ...current, pendingAnalysis: { response, sourceHash: record.hash } });
