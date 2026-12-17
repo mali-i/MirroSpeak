@@ -68,7 +68,7 @@
                   <span>
                     {{ limitIssue ? '超出分析限制' : videoUrl.trim() ? '通过链接读取' : linkRequired ? '需要视频链接' : compress ? '自动压缩' : '原视频直传' }}
                     <span v-if="record.sizeBytes != null"> · {{ (record.sizeBytes / 1e6).toFixed(2) }} MB</span>
-                    <span v-if="duration"> · {{ time(duration * 1000) }}</span>
+                    <span v-if="duration"> · {{ formattedDuration }}</span>
                   </span>
                   <SettingsHelp label="视频压缩、限制与计费说明">
                     <template v-if="compress && !limitIssue">本机只压缩副本，原片不变。要保留原画质，请使用原视频链接。</template>
@@ -227,6 +227,10 @@ function videoStarted(event) {
 const source = computed(() => { const filePath = record.value?.path || props.video.path; return filePath ? `media://local${filePath.split('/').map(encodeURIComponent).join('/')}` : ''; });
 async function call(action, data) { const result = await window.electronAPI.ai(action, data); if (!result.success) { const error = new Error(result.error); error.recoverable = result.recoverable; throw error; } return result.data; }
 function assign(value) { recoverable.value = !!value.pendingAnalysis && !!value.pendingAnalysis.response?.choices?.[0]?.message?.content?.trim(); record.value = value; }
+const formattedDuration = computed(() => {
+  const seconds = Math.floor(duration.value);
+  return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`;
+});
 function loaded(event) { duration.value = Number.isFinite(event.target.duration) ? event.target.duration : 0; }
 function mediaError() { error.value = '视频无法播放。可重新定位原视频；已有正文仍可查看。'; }
 function canLeave() {
